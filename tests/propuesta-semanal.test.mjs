@@ -170,3 +170,13 @@ test("rechaza días imposibles o lugares que no corresponden al perfil", () => {
     assert.deepEqual(resultado.dias, []);
   }
 });
+
+test("evita dos actividades aeróbicas en la misma sesión aunque sus grupos difieran", () => {
+  const opciones = [
+    ...catalogo,
+    { id: 31, nombre: "Caminata rápida", grupo_muscular: "Cardio", tipo: "cardio", nivel: "principiante", lugar: "gimnasio", equipamiento: "peso_corporal", activo: true },
+    { id: 32, nombre: "Cinta", grupo_muscular: "Resistencia", tipo: "cardio", nivel: "principiante", lugar: "gimnasio", equipamiento: "maquinas", activo: true },
+  ];
+  const plan = proponerSemana(perfil, dias, opciones);
+  assert.ok(plan.dias.every((dia) => dia.ejercicios.filter((e) => e.tipo === "aerobico").length <= 1));
+});
