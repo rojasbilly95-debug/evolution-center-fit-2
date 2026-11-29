@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { createClient } from "@/lib/supabase/server";
+import { estadoVerificacionPerfil, type PerfilVerificable } from "@/lib/perfil/verificacion";
 import { cerrarSesion } from "@/lib/actions/auth";
 import FormularioPerfil from "./formulario-perfil";
 import FotoPerfil from "./foto-perfil";
@@ -260,6 +261,12 @@ async function ContenidoPerfil() {
     );
   }
 
+  // Solo se consulta la revisión del usuario autenticado. Si el servicio
+  // privado está temporalmente indisponible, no impedimos editar el perfil.
+  const verificacion = perfil
+    ? await estadoVerificacionPerfil(userId, perfil as PerfilVerificable).catch(() => null)
+    : null;
+
   return (
     <main className="ecf-profile relative min-h-screen bg-[var(--ecf-bg,#f4f8fc)] dark:bg-[#080d1a] text-[var(--ecf-text,#102238)] dark:text-white">
       <div
@@ -367,6 +374,48 @@ async function ContenidoPerfil() {
 
 {/* PERFIL PERSONAL Y FOTOGRAFÍA */}
 <div className="ecf-profile-content min-w-0 space-y-6">
+
+  {/* ESTADO DE VERIFICACIÓN VISIBLE PARA EL CLIENTE */}
+  {verificacion?.estado === "requiere_correccion" && (
+    <section role="status" className="rounded-2xl border border-amber-300/40 bg-amber-100/70 p-5 text-amber-950 dark:bg-amber-400/10 dark:text-amber-100">
+      <h2 className="text-base font-bold">Tu entrenador solicitó una corrección</h2>
+      <p className="mt-2 text-sm leading-6">
+        Revisa las indicaciones, actualiza los datos de este formulario y vuelve a guardarlo.
+        El entrenador tendrá que verificar los cambios antes de recomendarte una rutina.
+      </p>
+      <div className="mt-3 whitespace-pre-wrap rounded-xl border border-amber-300/30 bg-white/60 p-3 text-sm dark:bg-black/20">
+        {verificacion.observaciones}
+      </div>
+    </section>
+  )}
+
+  {verificacion?.estado === "verificado" && (
+    <section role="status" className="rounded-2xl border border-emerald-300/40 bg-emerald-50 p-4 text-sm text-emerald-900 dark:bg-emerald-400/10 dark:text-emerald-100">
+      <p className="font-bold">Perfil verificado por tu entrenador</p>
+      <p className="mt-1">Si modificas tus datos, necesitarán una nueva revisión profesional.</p>
+    </section>
+  )}
+
+  {verificacion?.estado === "desactualizado" && (
+    <section role="status" className="rounded-2xl border border-cyan-300/40 bg-cyan-50 p-4 text-sm text-cyan-900 dark:bg-cyan-400/10 dark:text-cyan-100">
+      <p className="font-bold">Cambios pendientes de revisión</p>
+      <p className="mt-1">Tus datos cambiaron desde la última revisión. Tu entrenador debe verificarlos nuevamente.</p>
+    </section>
+  )}
+
+  {verificacion?.estado === "pendiente" && (
+    <section role="status" className="rounded-2xl border border-cyan-300/40 bg-cyan-50 p-4 text-sm text-cyan-900 dark:bg-cyan-400/10 dark:text-cyan-100">
+      <p className="font-bold">Perfil pendiente de verificación</p>
+      <p className="mt-1">Tu entrenador revisará tus datos antes de emitir recomendaciones.</p>
+    </section>
+  )}
+
+  {verificacion?.estado === "incompleto" && (
+    <section role="status" className="rounded-2xl border border-amber-300/40 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-400/10 dark:text-amber-100">
+      <p className="font-bold">Perfil por completar</p>
+      <p className="mt-1">Completa los datos requeridos y el equipamiento de tu lugar de entrenamiento antes de solicitar la verificación.</p>
+    </section>
+  )}
 
   {/* FOTOGRAFÍA DEL CLIENTE */}
   <FotoPerfil usuarioId={userId} />
