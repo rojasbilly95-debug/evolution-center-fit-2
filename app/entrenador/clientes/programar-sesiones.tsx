@@ -17,6 +17,10 @@ import UbicacionSesion from "./ubicacion-sesion";
 import ResumenCumplimiento from "./resumen-cumplimiento";
 import ResumenAdherencia from "./resumen-adherencia";
 import GestionPendientes, { fechaHoyLima } from "./gestion-pendientes";
+import {
+  nombreDia,
+  type DisponibilidadDia,
+} from "@/lib/entrenamiento/disponibilidad";
 
 // ============================================
 // EVOLUTION CENTER FIT 2.0
@@ -36,6 +40,9 @@ type Plan = {
   fechaFin: string | null;
   frecuenciaSemanal: number;
   nombreRutina: string;
+  diasPreferidos: number[] | null;
+  disponibilidadSemanal: DisponibilidadDia[] | null;
+  disponibilidadInvalida: boolean;
 };
 
 type RespuestaConsulta = {
@@ -299,6 +306,10 @@ export default function ProgramarSesiones({
           plan: datos.plan,
           sesiones: datos.sesiones,
         });
+
+        if (datos.sesiones.length === 0 && datos.plan.diasPreferidos) {
+          setDias(datos.plan.diasPreferidos);
+        }
       } catch (problema) {
         if (controlador.signal.aborted) {
           return;
@@ -348,7 +359,11 @@ export default function ProgramarSesiones({
       plan.frecuenciaSemanal
     ) &&
     dias.length ===
-    plan.frecuenciaSemanal
+    plan.frecuenciaSemanal &&
+    !plan.disponibilidadInvalida &&
+    (plan.diasPreferidos === null ||
+      (plan.diasPreferidos.length === plan.frecuenciaSemanal &&
+        dias.every((dia) => plan.diasPreferidos?.includes(dia))))
   );
 
   const horaValida =
@@ -1168,6 +1183,32 @@ export default function ProgramarSesiones({
                     {plan.frecuenciaSemanal}{" "}
                     días de la semana
                   </p>
+
+                  {plan.disponibilidadInvalida && (
+                    <p role="alert" className="mt-3 rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+                      La disponibilidad del cliente no es válida. Solicita que actualice su perfil antes de programar.
+                    </p>
+                  )}
+
+                  {plan.diasPreferidos && (
+                    <div className="mt-3 rounded-lg border border-cyan-400/20 bg-cyan-400/5 p-3 text-xs text-slate-700 dark:text-slate-200">
+                      <p className="font-semibold">Días elegidos por el cliente: {plan.diasPreferidos.map(nombreDia).join(", ")}.</p>
+                      {plan.diasPreferidos.length !== plan.frecuenciaSemanal ? (
+                        <p className="mt-2 text-amber-700 dark:text-amber-300" role="alert">
+                          Su perfil tiene {plan.diasPreferidos.length} días, pero la rutina asignada requiere {plan.frecuenciaSemanal}. Deben revisar el plan antes de programar.
+                        </p>
+                      ) : (
+                        <p className="mt-2">El calendario debe respetar estos días. Si necesitan otros, el cliente deberá actualizar su disponibilidad y solicitar una nueva revisión.</p>
+                      )}
+                      <ul className="mt-2 space-y-1">
+                        {plan.disponibilidadSemanal?.map((item) => (
+                          <li key={item.dia}>
+                            {nombreDia(item.dia)}: {item.lugar === "casa" ? "Casa" : "Gimnasio"} · {item.modalidad === "virtual" ? "Virtual" : "Presencial"}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   <div className="mt-3 grid grid-cols-7 gap-1.5 sm:gap-2">
                     {DIAS.map((dia) => {

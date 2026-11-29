@@ -246,7 +246,7 @@ async function ContenidoPerfil() {
     await supabase
 .from("perfiles_clientes")
 .select(
-  "edad,peso_kg,estatura_cm,objetivo,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones"
+  "edad,peso_kg,estatura_cm,objetivo,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones,disponibilidad_semanal"
 )
       .eq("usuario_id", userId)
       .maybeSingle();

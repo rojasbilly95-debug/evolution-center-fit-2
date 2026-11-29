@@ -2,6 +2,10 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import {
+  normalizarDisponibilidad,
+  type DisponibilidadDia,
+} from "@/lib/entrenamiento/disponibilidad";
 
 export type PerfilVerificable = {
   edad: number | null;
@@ -16,10 +20,11 @@ export type PerfilVerificable = {
   equipamiento_casa: string[] | null;
   equipamiento_gimnasio: string[] | null;
   restricciones: string | null;
+  disponibilidad_semanal?: DisponibilidadDia[] | null;
 };
 
 export const CAMPOS_PERFIL_VERIFICABLE =
-  "edad,peso_kg,estatura_cm,objetivo,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones";
+  "edad,peso_kg,estatura_cm,objetivo,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones,disponibilidad_semanal";
 
 export function clasificacionCompleta(
   perfil: PerfilVerificable
@@ -29,6 +34,17 @@ export function clasificacionCompleta(
     !perfil.experiencia ||
     !perfil.frecuencia_semanal ||
     !perfil.minutos_por_sesion
+  ) {
+    return false;
+  }
+
+  if (
+    perfil.disponibilidad_semanal != null &&
+    !normalizarDisponibilidad(
+      perfil.disponibilidad_semanal,
+      perfil.lugar,
+      perfil.frecuencia_semanal
+    )
   ) {
     return false;
   }
@@ -85,6 +101,18 @@ export function huellaPerfil(
     ),
     restricciones:
       perfil.restricciones?.trim() ?? null,
+    // No cambiar la huella de perfiles históricos que todavía no
+    // registraron disponibilidad. Sí invalidar la verificación cuando
+    // el cliente cambie sus días, lugares o acompañamiento.
+    ...(perfil.disponibilidad_semanal != null
+      ? {
+          disponibilidad: normalizarDisponibilidad(
+            perfil.disponibilidad_semanal,
+            perfil.lugar,
+            perfil.frecuencia_semanal
+          ),
+        }
+      : {}),
   });
 
   return createHash("sha256")
