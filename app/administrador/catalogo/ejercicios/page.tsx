@@ -34,6 +34,8 @@ const EQUIPOS = [
   "barra",
 ];
 
+const TIPOS_EJERCICIO = ["fuerza", "cardio", "movilidad"];
+
 type Props = {
   searchParams: Promise<{
     q?: string;
@@ -239,8 +241,7 @@ async function editar(
     descripcion.length > 700 ||
     grupo.length < 2 ||
     grupo.length > 80 ||
-    tipo.length < 2 ||
-    tipo.length > 60 ||
+    !TIPOS_EJERCICIO.includes(tipo) ||
     !NIVELES.includes(nivel) ||
     !LUGARES.includes(lugar) ||
     !EQUIPOS.includes(equipo) ||
@@ -854,14 +855,17 @@ async function Contenido({
 
                           <label className="text-xs">
                             Tipo
-                            <input
+                            <select
                               name="tipo"
                               required
-                              minLength={2}
-                              maxLength={60}
-                              defaultValue={e.tipo}
+                              defaultValue={TIPOS_EJERCICIO.includes(e.tipo) ? e.tipo : ""}
                               className="mt-1 w-full rounded-lg border border-[var(--ecf-border,#dce5ee)] dark:border-white/20 bg-[var(--ecf-surface-soft,#f8fafc)] dark:bg-[#14263b] p-2 text-[var(--ecf-text,#102238)] dark:text-white"
-                            />
+                            >
+                              <option value="" disabled>Clasificar actividad{TIPOS_EJERCICIO.includes(e.tipo) ? "" : ` (antes: ${e.tipo})`}</option>
+                              <option value="fuerza">Fuerza y resistencia muscular</option>
+                              <option value="cardio">Cardio / aeróbico</option>
+                              <option value="movilidad">Movilidad / flexibilidad</option>
+                            </select>
                           </label>
                         </div>
 

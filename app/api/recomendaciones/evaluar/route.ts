@@ -4,6 +4,8 @@ import { bloqueoIAEstudio } from "@/lib/investigacion/bloqueo-ia-estudio";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { estadoVerificacionPerfil } from "@/lib/perfil/verificacion";
+import { normalizarDisponibilidad } from "@/lib/entrenamiento/disponibilidad";
+import { proponerSemana } from "@/lib/entrenamiento/propuesta-semanal";
 import {
   createClient as crearClienteAdmin,
 } from "@supabase/supabase-js";
@@ -567,10 +569,48 @@ export async function POST(request: Request) {
       logica_difusa_aplicada: false,
       resultados: [],
     };
+    const perfilVerificado = perfil;
+
+    // Una ausencia total de rutinas publicadas también necesita explicar
+    // qué ejercicios compatibles están disponibles para revisión profesional.
+    // Esto funciona sin contactar FastAPI ni modificar datos del estudio.
+    async function prepararBorradorSemanal() {
+      const catalogo = await supabase
+        .from("ejercicios")
+        .select(
+          "id,nombre,nivel,lugar,equipamiento,tipo,grupo_muscular,activo",
+          { count: "exact" }
+        )
+        .eq("activo", true)
+        .order("id", { ascending: true })
+        .limit(200);
+
+      if (catalogo.error) {
+        console.error("No se pudo consultar el catálogo para una propuesta semanal.");
+        return null;
+      }
+
+      const propuesta = proponerSemana(
+        perfilVerificado,
+        normalizarDisponibilidad(
+          perfilVerificado.disponibilidad_semanal,
+          perfilVerificado.lugar,
+          perfilVerificado.frecuencia_semanal
+        ),
+        catalogo.data ?? []
+      );
+      if (catalogo.count !== null && catalogo.count > (catalogo.data?.length ?? 0)) {
+        propuesta.estado = "catalogo_insuficiente";
+        propuesta.advertencias.push(
+          "El catálogo contiene más de 200 ejercicios activos; el borrador solo considera una parte."
+        );
+      }
+      return propuesta;
+    }
 
     if (idsRutinas.length === 0) {
       return NextResponse.json(
-        resultadoVacio,
+        { ...resultadoVacio, propuesta_semanal: await prepararBorradorSemanal() },
         {
           headers: {
             "Cache-Control": "no-store",
@@ -611,6 +651,7 @@ export async function POST(request: Request) {
           ...resultadoVacio,
           advertencia:
             "Las rutinas no tienen ejercicios asignados.",
+          propuesta_semanal: await prepararBorradorSemanal(),
         },
         {
           headers: {
@@ -721,6 +762,7 @@ export async function POST(request: Request) {
         {
           ...resultadoVacio,
           rutinas_omitidas: rutinasOmitidas,
+          propuesta_semanal: await prepararBorradorSemanal(),
         },
         {
           headers: {
@@ -932,6 +974,13 @@ export async function POST(request: Request) {
         resumirEvaluacion(resultado),
     });
 
+    // Si ninguna rutina satisface las reglas, mostrar una propuesta de
+    // selección por día. Solo es un borrador; no publica ni asigna planes.
+    // Se consulta el catálogo clasificado sin modificar los datos del estudio.
+    const propuestaSemanal = resultado.total_elegibles === 0
+      ? await prepararBorradorSemanal()
+      : null;
+
     // ==========================================
     // 17. DEVOLVER RESULTADO AL ENTRENADOR
     // ==========================================
@@ -940,6 +989,7 @@ export async function POST(request: Request) {
       {
         ...resultado,
         rutinas_omitidas: rutinasOmitidas,
+        propuesta_semanal: propuestaSemanal,
       },
       {
         headers: {

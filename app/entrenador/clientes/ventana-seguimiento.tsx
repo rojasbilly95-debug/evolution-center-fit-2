@@ -171,7 +171,7 @@ export default function VentanaSeguimiento({
             <aside
               id="ficha-cliente-lateral"
               aria-label="Ficha del cliente"
-              className="absolute inset-0 z-10 overflow-y-auto border-l border-white/10 bg-[#112138] p-4 md:relative md:inset-auto md:w-[390px] md:shrink-0 md:p-5"
+              className="absolute inset-0 z-10 w-full min-w-0 overflow-x-hidden overflow-y-auto border-l border-white/10 bg-[#112138] p-4 md:relative md:inset-auto md:w-[390px] md:shrink-0 md:p-5"
             >
               <div className="mb-5 flex items-center justify-between">
                 <div>
