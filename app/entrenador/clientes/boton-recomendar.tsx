@@ -3,6 +3,8 @@
 
 import { useState } from "react";
 import RevisionRutina from "./revision-rutina";
+import PropuestaSemanalEditor from "./propuesta-semanal";
+import type { PropuestaSemanal } from "@/lib/entrenamiento/propuesta-semanal";
 // ==========================================
 // EVOLUTION CENTER FIT 2.0
 // INTERFAZ DE RECOMENDACIONES
@@ -41,6 +43,7 @@ type RespuestaMotor = {
   rutinas_omitidas?: string[];
   advertencia?: string;
   error?: string;
+  propuesta_semanal?: PropuestaSemanal | null;
 };
 
 const CRITERIOS = [
@@ -309,6 +312,10 @@ export default function BotonRecomendar({
             </div>
           )}
 
+          {resultado.total_elegibles === 0 && resultado.propuesta_semanal && (
+            <PropuestaSemanalEditor propuesta={resultado.propuesta_semanal} />
+          )}
+
           {/* DESCRIPCION DEL RANKING */}
           {resultado.resultados.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
@@ -427,6 +434,13 @@ export default function BotonRecomendar({
                           />
                         </div>
                       </div>
+                    )}
+
+                    {!rutina.elegible && (
+                      <p className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-xs leading-5 text-amber-900 dark:text-amber-200">
+                        Esta puntuación solo ordena coincidencias. No significa que la rutina
+                        sea elegible ni permite asignarla sin una adaptación validada.
+                      </p>
                     )}
 
                     {/* SIMILITUD SEMANTICA DEL MODELO */}

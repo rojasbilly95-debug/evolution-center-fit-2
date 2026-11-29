@@ -89,6 +89,10 @@ const EQUIPOS = [
   "barra",
 ];
 
+// Vocabulario estable para elaborar borradores sin adivinar el tipo
+// de actividad a partir del nombre del ejercicio.
+const TIPOS_EJERCICIO = ["fuerza", "cardio", "movilidad"];
+
 function texto(valor: FormDataEntryValue | null) {
   return typeof valor === "string"
     ? valor.trim().replace(/\s+/g, " ")
@@ -200,8 +204,7 @@ async function crearEjercicio(
     descripcion.length > 700 ||
     grupo.length < 2 ||
     grupo.length > 80 ||
-    tipo.length < 2 ||
-    tipo.length > 60 ||
+    !TIPOS_EJERCICIO.includes(tipo) ||
     !NIVELES.includes(nivel) ||
     !LUGARES.includes(lugar) ||
     !EQUIPOS.includes(equipamiento)
@@ -541,6 +544,16 @@ async function Contenido({
     );
   }
 
+  const coberturaRutinas = OBJETIVOS.map((objetivo) => ({
+    ...objetivo,
+    frecuencias: [1, 2, 3, 4, 5, 6, 7].map((dias) => rutinas.filter((rutina) =>
+      rutina.objetivo === objetivo.valor &&
+      rutina.estado === "publicada" &&
+      rutina.frecuencia_semanal === dias &&
+      (asociaciones.get(rutina.id) ?? 0) > 0
+    ).length),
+  }));
+
   const ejerciciosFiltrados =
     ejercicios.filter((ejercicio) =>
       ejercicio.nombre
@@ -680,6 +693,41 @@ async function Contenido({
           </div>
         </section>
 
+        {/* Cobertura visible: no equivale a que cada rutina sea elegible para todos. */}
+        <section className="rounded-2xl border border-[var(--ecf-border,#dce5ee)] bg-[var(--ecf-surface,#ffffff)] p-4 dark:border-white/10 dark:bg-[#15263d] sm:p-6">
+          <h2 className="text-xl font-bold">Cobertura del catálogo por objetivo y días</h2>
+          <p className="mt-2 text-sm text-[var(--ecf-muted,#64748b)] dark:text-slate-400">
+            Rutinas publicadas con ejercicios asociados. Un cero significa que faltan
+            opciones para ese objetivo y frecuencia en los registros consultados.
+            La experiencia, el lugar, los equipos y las consideraciones todavía deben validarse.
+          </p>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[620px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-white/10">
+                  <th scope="col" className="p-2">Objetivo</th>
+                  {[1, 2, 3, 4, 5, 6, 7].map((dia) => <th scope="col" className="p-2 text-center" key={dia}>{dia} d.</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {coberturaRutinas.map((fila) => (
+                  <tr key={fila.valor} className="border-b border-slate-200/70 dark:border-white/5">
+                    <th scope="row" className="p-2 font-medium">{fila.texto}</th>
+                    {fila.frecuencias.map((total, indice) => (
+                      <td key={indice} className={`p-2 text-center font-bold ${total === 0 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}`}>
+                        {total}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs text-amber-800 dark:text-amber-200">
+            Se trata de la cobertura de los primeros 100 registros, no de una garantía de elegibilidad ni de un plan automático.
+          </p>
+        </section>
+
         {aviso && (
           <div
             role="status"
@@ -816,15 +864,18 @@ async function Contenido({
                       Tipo
                     </label>
 
-                    <input
+                    <select
                       id="tipo-ejercicio"
                       name="tipo"
                       required
-                      minLength={2}
-                      maxLength={60}
-                      placeholder="Ejemplo: Fuerza"
+                      defaultValue=""
                       className="w-full rounded-xl border border-[var(--ecf-border,#dce5ee)] dark:border-white/15 bg-slate-50 dark:bg-[#081525] text-[var(--ecf-text,#102238)] dark:text-white px-4 py-3 text-sm outline-none focus:border-cyan-400"
-                    />
+                    >
+                      <option value="" disabled>Selecciona el tipo de actividad</option>
+                      <option value="fuerza">Fuerza y resistencia muscular</option>
+                      <option value="cardio">Actividad aeróbica / cardio</option>
+                      <option value="movilidad">Movilidad y flexibilidad</option>
+                    </select>
                   </div>
                 </div>
 
