@@ -16,6 +16,15 @@ import {
   type LugarSesion,
   type ModalidadSesion,
 } from "@/lib/entrenamiento/disponibilidad";
+import {
+  MOVIMIENTOS_A_EVITAR,
+  ZONAS_CONSIDERACIONES,
+  normalizarConsideraciones,
+  type ConsideracionesEntrenamiento,
+  type EstadoConsideraciones,
+  type MovimientoEvitar,
+  type ZonaConsideracion,
+} from "@/lib/perfil/consideraciones";
 
 // ======================================================
 // EVOLUTION CENTER FIT 2.0
@@ -37,6 +46,7 @@ type Perfil = {
   equipamiento_casa?: string[] | null;
   equipamiento_gimnasio?: string[] | null;
   restricciones: string | null;
+  consideraciones_entrenamiento?: ConsideracionesEntrenamiento | null;
   disponibilidad_semanal?: DisponibilidadDia[] | null;
 };
 
@@ -137,6 +147,23 @@ const explicacionesObjetivo: Record<string, string> = {
   ganar_masa_muscular: "La disponibilidad y el equipamiento permiten al entrenador seleccionar una progresión de fuerza adecuada.",
   mejorar_resistencia: "El motor considera la duración, la experiencia y los días disponibles para buscar opciones de resistencia.",
   mejorar_condicion_fisica: "El entrenador puede combinar diferentes capacidades físicas según tu disponibilidad y nivel.",
+};
+
+// Sugerencias informativas: NUNCA marcan equipos sin consentimiento.
+const equiposOrientativos: Record<string, string[]> = {
+  perder_grasa: ["mancuernas", "maquinas", "bandas"],
+  ganar_masa_muscular: ["mancuernas", "maquinas", "barra"],
+  mejorar_resistencia: ["bandas", "mancuernas"],
+  mejorar_condicion_fisica: ["mancuernas", "bandas", "maquinas"],
+};
+
+const ejemplosPorZona: Record<ZonaConsideracion, string> = {
+  rodillas: "Rodillas: ¿en qué movimientos notas la molestia (por ejemplo, al agacharte)?",
+  espalda: "Espalda: ¿hay posturas o movimientos que te incomoden?",
+  hombros: "Hombros: ¿hay movimientos del brazo que necesites revisar?",
+  munecas: "Muñecas: ¿al apoyarte o sujetar equipos notas alguna limitación?",
+  tobillos: "Tobillos: ¿hay movimientos o superficies que te resulten incómodos?",
+  otra: "Otra zona: descríbela brevemente en el campo de explicación.",
 };
 
 const ubicacionesEquipamiento = [
@@ -537,6 +564,25 @@ export default function FormularioPerfil({
         perfilInicial?.restricciones ?? "",
     });
 
+  const [consideraciones, setConsideraciones] = useState<{
+    estado: EstadoConsideraciones | "";
+    zonas: ZonaConsideracion[];
+    evitar: MovimientoEvitar[];
+  }>(() => {
+    const anterior = normalizarConsideraciones(
+      perfilInicial?.consideraciones_entrenamiento
+    );
+
+    return anterior
+      ? { estado: anterior.estado, zonas: anterior.zonas, evitar: anterior.evitar }
+      : {
+          // Las notas históricas siguen visibles, sin reinterpretarlas.
+          estado: perfilInicial?.restricciones?.trim() ? "limitaciones" : "",
+          zonas: [],
+          evitar: [],
+        };
+  });
+
   const [
     confirmacionMixto,
     setConfirmacionMixto,
@@ -635,6 +681,38 @@ export default function FormularioPerfil({
         : {}),
     }));
 
+    limpiarMensajes();
+  }
+
+  function actualizarEstadoConsideraciones(estado: EstadoConsideraciones) {
+    setConsideraciones((anterior) => ({
+      estado,
+      zonas: estado === "limitaciones" ? anterior.zonas : [],
+      evitar: estado === "limitaciones" ? anterior.evitar : [],
+    }));
+    if (estado !== "limitaciones") {
+      setDatos((anterior) => ({ ...anterior, restricciones: "" }));
+    }
+    limpiarMensajes();
+  }
+
+  function cambiarZonaConsideracion(zona: ZonaConsideracion, marcado: boolean) {
+    setConsideraciones((anterior) => ({
+      ...anterior,
+      zonas: marcado
+        ? [...new Set([...anterior.zonas, zona])]
+        : anterior.zonas.filter((item) => item !== zona),
+    }));
+    limpiarMensajes();
+  }
+
+  function cambiarMovimientoEvitar(movimiento: MovimientoEvitar, marcado: boolean) {
+    setConsideraciones((anterior) => ({
+      ...anterior,
+      evitar: marcado
+        ? [...new Set([...anterior.evitar, movimiento])]
+        : anterior.evitar.filter((item) => item !== movimiento),
+    }));
     limpiarMensajes();
   }
 
@@ -916,6 +994,34 @@ export default function FormularioPerfil({
         );
       }
 
+      if (!consideraciones.estado) {
+        throw new Error("Indica si tienes alguna limitación o si prefieres consultarla con el entrenador.");
+      }
+
+      if (
+        consideraciones.estado === "limitaciones" &&
+        consideraciones.zonas.length === 0 &&
+        consideraciones.evitar.length === 0 &&
+        !datos.restricciones.trim()
+      ) {
+        throw new Error("Selecciona una zona, un movimiento o describe tu consideración.");
+      }
+
+      if (
+        consideraciones.estado === "limitaciones" &&
+        consideraciones.zonas.includes("otra") &&
+        !datos.restricciones.trim()
+      ) {
+        throw new Error("Describe brevemente la otra zona para que el entrenador pueda revisarla.");
+      }
+
+      const consideracionesGuardadas: ConsideracionesEntrenamiento = {
+        version: 1,
+        estado: consideraciones.estado,
+        zonas: consideraciones.estado === "limitaciones" ? consideraciones.zonas : [],
+        evitar: consideraciones.estado === "limitaciones" ? consideraciones.evitar : [],
+      };
+
       // ==================================================
       // AUTENTICACIÓN
       // ==================================================
@@ -1006,8 +1112,12 @@ export default function FormularioPerfil({
                   : null,
 
               restricciones:
-                datos.restricciones.trim() ||
-                null,
+                consideraciones.estado === "limitaciones"
+                  ? datos.restricciones.trim() || null
+                  : null,
+
+              consideraciones_entrenamiento:
+                consideracionesGuardadas,
             },
             {
               onConflict: "usuario_id",
@@ -1036,6 +1146,11 @@ export default function FormularioPerfil({
   // ==================================================
   // INTERFAZ
   // ==================================================
+
+  const equiposSugeridos = new Set([
+    ...(equiposOrientativos[datos.objetivo] ?? []),
+    ...(equiposOrientativos[datos.objetivo_secundario] ?? []),
+  ]);
 
   return (
     <form
@@ -1484,15 +1599,28 @@ export default function FormularioPerfil({
         </h2>
 
         <p className="mb-6 text-sm text-slate-500 dark:text-slate-400">
-          Marca únicamente los equipos a los que
-          realmente tienes acceso para entrenar.
-
-          El objetivo físico, como perder grasa,
-          no selecciona equipos automáticamente.
-
-          Si no tienes material adicional,
-          puedes dejar las casillas vacías.
+          Marca solamente los equipos a los que puedes acceder de verdad.
+          Un equipo útil para tu objetivo no significa que esté disponible.
         </p>
+
+        {datos.objetivo && (
+          <div className="mb-5 rounded-xl border border-cyan-400/30 bg-cyan-400/5 p-4">
+            <p className="text-sm font-semibold text-cyan-800 dark:text-cyan-200">
+              Orientación para tus objetivos
+            </p>
+            <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-300">
+              {datos.objetivo === "perder_grasa"
+                ? "Combinar fuerza y actividad aeróbica puede contribuir al objetivo. Las mancuernas, máquinas, bandas o barra son opciones, no requisitos."
+                : "El equipamiento de fuerza puede ofrecer alternativas, pero no es obligatorio disponer de todas ellas."}
+              {datos.objetivo_secundario
+                ? " Consideramos también tu objetivo secundario para orientar estas sugerencias."
+                : ""}
+            </p>
+            <p className="mt-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+              Las recomendaciones nunca marcarán casillas por ti.
+            </p>
+          </div>
+        )}
 
         {!datos.lugar && (
           <p className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm">
@@ -1550,8 +1678,13 @@ export default function FormularioPerfil({
                         className="h-5 w-5 accent-cyan-400"
                       />
 
-                      <span className="text-sm">
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm">
                         {equipo.nombre}
+                        {equiposSugeridos.has(equipo.valor) && (
+                          <span className="rounded-full bg-cyan-400/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-800 dark:text-cyan-200">
+                            Puede ser útil
+                          </span>
+                        )}
                       </span>
 
                     </label>
@@ -1619,40 +1752,142 @@ export default function FormularioPerfil({
 
       <section className={estiloSeccion}>
         <h2 className="mb-3 text-xl font-bold">
-          5. Consideraciones adicionales
+          5. Consideraciones para tu entrenamiento
         </h2>
 
         <p className="mb-5 text-sm text-slate-500 dark:text-slate-400">
-          Indica límites de movimiento, molestias o consideraciones
-          importantes para tu entrenador. Si también quieres ganar músculo,
-          elígelo arriba como objetivo secundario, no lo escribas aquí.
-          Evita incluir información médica innecesaria.
+          Estas respuestas ayudan a tu entrenador a conocerte.
+          No escribas aquí tu objetivo secundario: ya se registra arriba.
+          No necesitas compartir diagnósticos ni otros datos médicos innecesarios.
         </p>
 
-        <label
-          htmlFor="restricciones"
-          className={estiloEtiqueta}
-        >
-          Restricciones o consideraciones
-        </label>
+        <fieldset>
+          <legend className={estiloEtiqueta}>
+            ¿Tienes molestias o limitaciones que puedan afectar tu entrenamiento?
+          </legend>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {([
+              { valor: "ninguna", texto: "No tengo limitaciones conocidas" },
+              { valor: "limitaciones", texto: "Sí, quiero indicar algunas" },
+              { valor: "conversar", texto: "Prefiero hablar con mi entrenador" },
+            ] as const).map((opcion) => (
+              <label
+                key={opcion.valor}
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm transition-colors ${
+                  consideraciones.estado === opcion.valor
+                    ? "border-cyan-400 bg-cyan-400/10"
+                    : "border-[var(--ecf-border,#dce5ee)] bg-[var(--ecf-surface-soft,#f8fafc)] dark:border-white/15 dark:bg-[#0b1729]"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="estado-consideraciones"
+                  value={opcion.valor}
+                  checked={consideraciones.estado === opcion.valor}
+                  onChange={() => actualizarEstadoConsideraciones(opcion.valor)}
+                  className="mt-0.5 h-4 w-4 accent-cyan-500"
+                />
+                <span>{opcion.texto}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
-        <textarea
-          id="restricciones"
-          rows={4}
-          maxLength={500}
-          value={datos.restricciones}
-          onChange={(evento) =>
-            actualizarTexto(
-              "restricciones",
-              evento.target.value
-            )
-          }
-          placeholder="Ej.: evitar saltos por molestias de rodilla. Si no tienes consideraciones, deja el campo vacío."
-          className={estiloCampo}
-        />
+        {consideraciones.estado === "limitaciones" && (
+          <div className="mt-5 space-y-5 rounded-2xl border border-cyan-400/20 p-4 dark:bg-[#0b1729]/40">
+            <fieldset>
+              <legend className={estiloEtiqueta}>
+                ¿Qué zonas necesitas comentar con el entrenador?
+              </legend>
+              <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+                Selecciona solo las que realmente te afectan. No son diagnósticos.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {ZONAS_CONSIDERACIONES.map((zona) => (
+                  <label
+                    key={zona.valor}
+                    className="flex cursor-pointer items-center gap-3 rounded-xl border border-[var(--ecf-border,#dce5ee)] p-3 text-sm dark:border-white/15"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={consideraciones.zonas.includes(zona.valor)}
+                      onChange={(evento) => cambiarZonaConsideracion(zona.valor, evento.target.checked)}
+                      className="h-4 w-4 accent-cyan-400"
+                    />
+                    {zona.etiqueta}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
 
-        <p className="mt-2 text-right text-xs text-slate-500 dark:text-slate-400">
-          {datos.restricciones.length}/500
+            <fieldset>
+              <legend className={estiloEtiqueta}>
+                ¿Hay movimientos que necesitas evitar o revisar?
+              </legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {MOVIMIENTOS_A_EVITAR.map((movimiento) => (
+                  <label
+                    key={movimiento.valor}
+                    className="flex cursor-pointer items-center gap-3 rounded-xl border border-[var(--ecf-border,#dce5ee)] p-3 text-sm dark:border-white/15"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={consideraciones.evitar.includes(movimiento.valor)}
+                      onChange={(evento) => cambiarMovimientoEvitar(movimiento.valor, evento.target.checked)}
+                      className="h-4 w-4 accent-cyan-400"
+                    />
+                    {movimiento.etiqueta}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            {consideraciones.zonas.length > 0 && (
+              <div className="rounded-xl bg-cyan-400/5 p-3 text-xs leading-5 text-slate-600 dark:text-slate-300">
+                <p className="font-semibold">Ayuda según lo que seleccionaste:</p>
+                <ul className="mt-1 list-disc pl-4">
+                  {consideraciones.zonas.map((zona) => (
+                    <li key={zona}>{ejemplosPorZona[zona]}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="restricciones" className={estiloEtiqueta}>
+                ¿Quieres añadir alguna explicación? (opcional)
+              </label>
+              <textarea
+                id="restricciones"
+                rows={3}
+                maxLength={500}
+                value={datos.restricciones}
+                onChange={(evento) => actualizarTexto("restricciones", evento.target.value)}
+                placeholder="Ej.: los saltos me producen molestias. Prefiero revisarlo con el entrenador."
+                className={estiloCampo}
+              />
+              <p className="mt-2 text-right text-xs text-slate-500 dark:text-slate-400">
+                {datos.restricciones.length}/500
+              </p>
+            </div>
+          </div>
+        )}
+
+        {consideraciones.estado === "ninguna" && (
+          <p className="mt-4 rounded-xl border border-emerald-400/25 bg-emerald-400/5 p-3 text-sm text-emerald-800 dark:text-emerald-200">
+            No necesitas escribir nada más. Si tenías una nota anterior, se quitará al guardar este cambio.
+          </p>
+        )}
+
+        {consideraciones.estado === "conversar" && (
+          <p className="mt-4 rounded-xl border border-amber-400/25 bg-amber-400/5 p-3 text-sm text-amber-900 dark:text-amber-200">
+            Tu entrenador tendrá que conversar contigo y revisar tus necesidades antes de validar el plan.
+          </p>
+        )}
+
+        <p className="mt-4 text-xs leading-5 text-slate-500 dark:text-slate-400">
+          Esta información no determina por sí sola qué ejercicios son seguros.
+          La evaluación del motor seguirá requiriendo revisión profesional.
         </p>
       </section>
 

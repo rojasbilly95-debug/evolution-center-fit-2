@@ -20,6 +20,7 @@ type ResultadoRutina = {
   elegible: boolean;
   estado_compatibilidad?: "elegible" | "adaptable" | "no_compatible";
   ajustes_requeridos?: string[];
+  revision_consideraciones_requerida?: boolean;
   motivos: string[];
   puntaje_compatibilidad?: number;
   desglose_puntaje?: Record<string, number>;
@@ -31,6 +32,8 @@ type RespuestaMotor = {
   total_evaluadas: number;
   total_elegibles: number;
   total_adaptables?: number;
+  revision_consideraciones_requerida?: boolean;
+  advertencias_consideraciones?: string[];
   metodo: string;
   similitud_aplicada?: boolean;
   logica_difusa_aplicada?: boolean;
@@ -239,6 +242,19 @@ export default function BotonRecomendar({
       {/* RESULTADOS */}
       {resultado && (
         <div className="space-y-5">
+          {resultado.revision_consideraciones_requerida && (
+            <div role="alert" className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-900 dark:text-amber-200">
+              <p className="font-semibold">Consideraciones del cliente: revisión profesional necesaria</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {resultado.advertencias_consideraciones?.map((aviso) => (
+                  <li key={aviso}>{aviso}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs">
+                Para aprobar una rutina elegible, documenta en las observaciones cómo revisaste estas consideraciones.
+              </p>
+            </div>
+          )}
           {/* RESUMEN */}
           <div className="ecf-entrada grid gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-[var(--ecf-border,#dce5ee)] dark:border-white/10 bg-[var(--ecf-surface,#ffffff)] dark:bg-slate-800/70 p-5">
@@ -620,6 +636,7 @@ export default function BotonRecomendar({
                       rutinaId={rutina.rutina_id}
                       rutinaNombre={rutina.nombre}
                       elegible={rutina.elegible}
+                      requiereRevisionConsideraciones={rutina.revision_consideraciones_requerida ?? false}
                     />
                   </li>
                 );

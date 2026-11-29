@@ -6,6 +6,10 @@ import {
   normalizarDisponibilidad,
   type DisponibilidadDia,
 } from "@/lib/entrenamiento/disponibilidad";
+import {
+  normalizarConsideraciones,
+  type ConsideracionesEntrenamiento,
+} from "@/lib/perfil/consideraciones";
 
 export type PerfilVerificable = {
   edad: number | null;
@@ -21,11 +25,12 @@ export type PerfilVerificable = {
   equipamiento_casa: string[] | null;
   equipamiento_gimnasio: string[] | null;
   restricciones: string | null;
+  consideraciones_entrenamiento?: ConsideracionesEntrenamiento | null;
   disponibilidad_semanal?: DisponibilidadDia[] | null;
 };
 
 export const CAMPOS_PERFIL_VERIFICABLE =
-  "edad,peso_kg,estatura_cm,objetivo,objetivo_secundario,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones,disponibilidad_semanal";
+  "edad,peso_kg,estatura_cm,objetivo,objetivo_secundario,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones,disponibilidad_semanal,consideraciones_entrenamiento";
 
 export function clasificacionCompleta(
   perfil: PerfilVerificable
@@ -46,6 +51,13 @@ export function clasificacionCompleta(
       perfil.lugar,
       perfil.frecuencia_semanal
     )
+  ) {
+    return false;
+  }
+
+  if (
+    perfil.consideraciones_entrenamiento != null &&
+    !normalizarConsideraciones(perfil.consideraciones_entrenamiento)
   ) {
     return false;
   }
@@ -106,6 +118,14 @@ export function huellaPerfil(
     ),
     restricciones:
       perfil.restricciones?.trim() ?? null,
+    // Las fichas históricas sin respuestas guiadas conservan su huella.
+    ...(perfil.consideraciones_entrenamiento != null
+      ? {
+          consideraciones: normalizarConsideraciones(
+            perfil.consideraciones_entrenamiento
+          ),
+        }
+      : {}),
     // No cambiar la huella de perfiles históricos que todavía no
     // registraron disponibilidad. Sí invalidar la verificación cuando
     // el cliente cambie sus días, lugares o acompañamiento.

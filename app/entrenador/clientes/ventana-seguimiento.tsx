@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import type { PerfilVerificable } from "@/lib/perfil/verificacion";
 import { normalizarDisponibilidad, nombreDia } from "@/lib/entrenamiento/disponibilidad";
+import { normalizarConsideraciones, resumenConsideraciones } from "@/lib/perfil/consideraciones";
 import FotoCliente from "./foto-cliente";
 
 type Props = {
@@ -344,7 +345,20 @@ export default function VentanaSeguimiento({
 
                     <p className="rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm text-slate-300">
                       {perfil.restricciones?.trim() ||
-                        "Sin consideraciones adicionales declaradas."}
+                        "Sin observaciones libres declaradas."}
+                    </p>
+
+                    {resumenConsideraciones(
+                      normalizarConsideraciones(perfil.consideraciones_entrenamiento)
+                    ).map((resumen) => (
+                      <p key={resumen} className="mt-2 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-100">
+                        {resumen}
+                      </p>
+                    ))}
+
+                    <p className="mt-2 text-xs text-slate-400">
+                      Las consideraciones declaradas requieren revisión profesional;
+                      no son un diagnóstico ni un filtro automático de ejercicios.
                     </p>
                   </section>
 

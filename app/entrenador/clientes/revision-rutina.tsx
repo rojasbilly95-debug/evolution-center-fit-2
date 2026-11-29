@@ -48,6 +48,7 @@ type Props = {
   rutinaId: number;
   rutinaNombre: string;
   elegible: boolean;
+  requiereRevisionConsideraciones?: boolean;
 };
 
 type EstadoHistorial = {
@@ -115,6 +116,7 @@ export default function RevisionRutina({
   rutinaId,
   rutinaNombre,
   elegible,
+  requiereRevisionConsideraciones = false,
 }: Props) {
   const claveActual = `${clienteId}:${rutinaId}`;
 
@@ -250,7 +252,7 @@ export default function RevisionRutina({
 
   const necesitaMotivo =
     decision !== null &&
-    decision !== "aprobada";
+    (decision !== "aprobada" || requiereRevisionConsideraciones);
 
   const motivoValido =
     !necesitaMotivo ||
@@ -992,7 +994,9 @@ export default function RevisionRutina({
 
             <p className="mt-1 text-xs leading-5 text-[var(--ecf-muted,#64748b)] dark:text-slate-400">
               {decision === "aprobada"
-                ? "El servidor comprobará nuevamente la elegibilidad antes de aprobar."
+                ? requiereRevisionConsideraciones
+                  ? "El servidor comprobará la elegibilidad. Describe cómo revisaste las consideraciones del cliente antes de aprobar (mínimo 10 caracteres)."
+                  : "El servidor comprobará nuevamente la elegibilidad antes de aprobar."
                 : "Explica qué debe corregirse o por qué no se recomienda esta rutina."}
             </p>
 

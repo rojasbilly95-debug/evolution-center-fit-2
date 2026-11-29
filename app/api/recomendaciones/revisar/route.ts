@@ -4,7 +4,8 @@ import { NextResponse } from "next/server";
 import { registrarRevisionIA } from "@/lib/ia/registrar-revision-ia";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase/server";
-import { estadoVerificacionPerfil } from "@/lib/perfil/verificacion";
+import { CAMPOS_PERFIL_VERIFICABLE, estadoVerificacionPerfil } from "@/lib/perfil/verificacion";
+import { normalizarConsideraciones } from "@/lib/perfil/consideraciones";
 
 // =====================================
 // TIPOS
@@ -228,9 +229,7 @@ export async function POST(request: Request) {
       error: errorPerfil,
     } = await supabase
       .from("perfiles_clientes")
-      .select(
-  "edad,peso_kg,estatura_cm,objetivo,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones"
-)
+      .select(CAMPOS_PERFIL_VERIFICABLE)
       .eq("usuario_id", clienteId)
       .maybeSingle();
 
@@ -273,17 +272,18 @@ export async function POST(request: Request) {
     // REVISAR CONSIDERACIONES DECLARADAS
     // =====================================
 
-    if (
-      decision === "aprobada" &&
-      typeof perfil.restricciones === "string" &&
-      perfil.restricciones.trim().length > 0 &&
-      observaciones.length < 10
-    ) {
+    const consideraciones = normalizarConsideraciones(
+      perfil.consideraciones_entrenamiento
+    );
+    const requiereRevision =
+      (consideraciones !== null && consideraciones.estado !== "ninguna") ||
+      Boolean(perfil.restricciones?.trim());
+
+    if (decision === "aprobada" && requiereRevision && observaciones.length < 10) {
       return errorJson(
-        "El cliente declaró restricciones o " +
-          "consideraciones adicionales. Debes " +
-          "documentar su revisión en las " +
-          "observaciones (mínimo 10 caracteres).",
+        "El cliente declaró consideraciones de entrenamiento. " +
+          "Documenta su revisión con el cliente en las observaciones " +
+          "antes de aprobar (mínimo 10 caracteres).",
         400
       );
     }
@@ -456,7 +456,8 @@ export async function POST(request: Request) {
                   ejerciciosMotor,
               },
             ],
-            incluir_similitud: true,
+            // Evitar cargas de embeddings en Render Free también al aprobar.
+            incluir_similitud: false,
             incluir_logica_difusa: true,
           }),
           cache: "no-store",
