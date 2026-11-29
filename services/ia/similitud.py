@@ -1,50 +1,100 @@
-
-"""
-EVOLUTION CENTER FIT 2.0
-
-Motor recomendador - Fase semantica.
-
-Compara textos mediante embeddings de
-un modelo multilingue preentrenado.
-
-Esta version es independiente de FastAPI.
-"""
+"""Similitud semantica multilingue con ONNX para memoria limitada."""
 
 from functools import lru_cache
+from pathlib import Path
 
-from sentence_transformers import SentenceTransformer
-
-
-MODELO = (
-    "sentence-transformers/"
-    "paraphrase-multilingual-MiniLM-L12-v2"
-)
+import numpy as np
+from fastembed import TextEmbedding
 
 
-# Cargar el modelo una vez por proceso
+# Conservamos el mismo modelo multilingue MiniLM.
+# FastEmbed utiliza su implementacion ONNX cuantizada.
+MODELO = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+
+# Cache compartida entre construccion y ejecucion.
+CARPETA_CACHE = Path(__file__).resolve().parent / ".fastembed_cache"
+
+
 @lru_cache(maxsize=1)
-def obtener_modelo() -> SentenceTransformer:
-    return SentenceTransformer(
-        MODELO,
-        device="cpu",
+def obtener_modelo() -> TextEmbedding:
+    """Carga una sola instancia de ONNX."""
+    return TextEmbedding(
+        model_name=MODELO,
+        cache_dir=str(CARPETA_CACHE),
+        threads=1,
+        enable_cpu_mem_arena=False,
     )
+
+
+def _similitudes(
+    descripcion_cliente: str,
+    descripciones_rutinas: list[str],
+) -> list[float]:
+    """Calcula similitudes sin cambiar el orden de las rutinas."""
+
+    textos = [
+        descripcion_cliente,
+        *descripciones_rutinas,
+    ]
+
+    # Lotes pequenos para limitar el consumo de memoria.
+    vectores = list(
+        obtener_modelo().embed(
+            textos,
+            batch_size=2,
+        )
+    )
+
+    if len(vectores) != len(textos):
+        raise RuntimeError(
+            "El modelo no genero todos los vectores."
+        )
+
+    vector_cliente = vectores[0]
+
+    norma_cliente = float(
+        np.linalg.norm(vector_cliente)
+    )
+
+    resultados = []
+
+    for vector_rutina in vectores[1:]:
+
+        norma_rutina = float(
+            np.linalg.norm(vector_rutina)
+        )
+
+        denominador = (
+            norma_cliente * norma_rutina
+        )
+
+        if denominador:
+            coseno = float(
+                np.dot(
+                    vector_cliente,
+                    vector_rutina,
+                )
+            ) / denominador
+        else:
+            coseno = 0.0
+
+        coseno = max(
+            -1.0,
+            min(1.0, coseno),
+        )
+
+        resultados.append(
+            round(coseno, 4)
+        )
+
+    return resultados
 
 
 def comparar_semanticamente(
     descripcion_cliente: str,
     descripciones_rutinas: list[str],
 ) -> list[dict]:
-    """
-    Calcula similitud coseno entre la
-    descripcion de un cliente y las rutinas.
-
-    Los valores se aproximan a:
-    -1: direcciones semanticas opuestas
-     0: poca similitud
-     1: alta similitud
-
-    No representan probabilidades de exito.
-    """
+    """Ordena las rutinas por similitud descendente."""
 
     if not descripcion_cliente.strip():
         raise ValueError(
@@ -62,47 +112,22 @@ def comparar_semanticamente(
             "Las rutinas deben tener descripciones."
         )
 
-    modelo = obtener_modelo()
-
-    textos = [
+    similitudes = _similitudes(
         descripcion_cliente,
-        *descripciones_rutinas,
+        descripciones_rutinas,
+    )
+
+    resultados = [
+        {
+            "descripcion": descripcion,
+            "similitud_coseno": similitud,
+        }
+        for descripcion, similitud in zip(
+            descripciones_rutinas,
+            similitudes,
+        )
     ]
 
-    # Generar vectores normalizados
-    vectores = modelo.encode(
-        textos,
-        normalize_embeddings=True,
-        convert_to_numpy=True,
-        show_progress_bar=False,
-    )
-
-    vector_cliente = vectores[0]
-    vectores_rutinas = vectores[1:]
-
-    # Producto punto de vectores normalizados
-    # equivale a similitud coseno.
-    similitudes = (
-        vectores_rutinas @ vector_cliente
-    )
-
-    resultados = []
-
-    for descripcion, similitud in zip(
-        descripciones_rutinas,
-        similitudes,
-    ):
-        resultados.append(
-            {
-                "descripcion": descripcion,
-                "similitud_coseno": round(
-                    float(similitud),
-                    4,
-                ),
-            }
-        )
-
-    # Ordenar por similitud descendente
     resultados.sort(
         key=lambda item: item["similitud_coseno"],
         reverse=True,
@@ -111,23 +136,13 @@ def comparar_semanticamente(
     return resultados
 
 
-# ==========================================
-# SIMILITUD SEMANTICA POR LOTES
-# ==========================================
-
 def obtener_similitudes_por_posicion(
     descripcion_cliente: str,
     descripciones_rutinas: list[str],
 ) -> list[float]:
     """
-    Calcula la similitud entre el cliente
-    y cada rutina.
-
-    IMPORTANTE:
-    Devuelve los valores en el mismo orden
-    en que se recibieron las rutinas.
-
-    No ordena ni modifica las entradas.
+    Devuelve las similitudes en el mismo orden
+    que las rutinas recibidas.
     """
 
     if not descripciones_rutinas:
@@ -146,89 +161,34 @@ def obtener_similitudes_por_posicion(
             "Existe una descripcion de rutina vacia."
         )
 
-    modelo = obtener_modelo()
-
-    textos = [
+    return _similitudes(
         descripcion_cliente,
-        *descripciones_rutinas,
-    ]
-
-    vectores = modelo.encode(
-        textos,
-        normalize_embeddings=True,
-        convert_to_numpy=True,
-        show_progress_bar=False,
+        descripciones_rutinas,
     )
 
-    vector_cliente = vectores[0]
-    vectores_rutinas = vectores[1:]
-
-    similitudes = (
-        vectores_rutinas @ vector_cliente
-    )
-
-    return [
-        round(float(valor), 4)
-        for valor in similitudes
-    ]
-
-
-# ==========================================
-# PRUEBA INDEPENDIENTE
-# ==========================================
 
 if __name__ == "__main__":
 
-    descripcion_cliente = (
+    cliente = (
         "Soy principiante y quiero mejorar "
-        "mi condicion fisica general. "
-        "Busco desarrollar resistencia "
-        "y entrenar progresivamente."
+        "mi condicion fisica general."
     )
 
     rutinas = [
         (
-            "Programa de acondicionamiento "
-            "fisico general para principiantes, "
-            "con ejercicios de fuerza basica "
-            "y resistencia progresiva."
-        ),
-        (
-            "Programa de resistencia "
-            "cardiovascular mediante bicicleta "
-            "estatica y ejercicios aerobicos."
+            "Acondicionamiento fisico basico "
+            "con fuerza y resistencia progresiva."
         ),
         (
             "Entrenamiento avanzado de "
-            "levantamiento de cargas elevadas "
-            "para desarrollar fuerza maxima."
+            "levantamiento de cargas elevadas."
         ),
     ]
 
-    print()
-    print("EVOLUTION CENTER FIT 2.0")
-    print("PRUEBA DE SIMILITUD SEMANTICA")
-    print("-" * 45)
-
     resultados = comparar_semanticamente(
-        descripcion_cliente,
+        cliente,
         rutinas,
     )
 
-    for posicion, resultado in enumerate(
-        resultados,
-        start=1,
-    ):
-        print()
-        print(f"Posicion: {posicion}")
-        print(
-            "Similitud coseno:",
-            resultado["similitud_coseno"],
-        )
-        print(
-            "Descripcion:",
-            resultado["descripcion"],
-        )
-
-    print()
-    print("Prueba finalizada.")
+    for resultado in resultados:
+        print(resultado)
