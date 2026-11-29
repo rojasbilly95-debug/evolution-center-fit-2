@@ -3,7 +3,7 @@ import os
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ==========================================
@@ -61,6 +61,12 @@ Equipo = Literal[
 ]
 
 
+class DisponibilidadDia(BaseModel):
+    dia: int = Field(ge=1, le=7)
+    lugar: Literal["casa", "gimnasio"]
+    modalidad: Literal["presencial", "virtual"]
+
+
 # ==========================================
 # MODELOS DE DATOS
 # ==========================================
@@ -89,6 +95,28 @@ class PerfilCliente(BaseModel):
     # [] significa que el cliente declaró no tener equipos.
     equipamiento_casa: list[Equipo] | None = None
     equipamiento_gimnasio: list[Equipo] | None = None
+
+    # Opcional: los perfiles anteriores permanecen compatibles.
+    disponibilidad_semanal: list[DisponibilidadDia] | None = None
+
+    @model_validator(mode="after")
+    def verificar_disponibilidad(self):
+        dias = self.disponibilidad_semanal
+        if dias is None:
+            return self
+
+        if len(dias) != self.frecuencia_semanal:
+            raise ValueError("La cantidad de días no coincide con la frecuencia semanal.")
+
+        if len({dia.dia for dia in dias}) != len(dias):
+            raise ValueError("Los días de entrenamiento no pueden repetirse.")
+
+        if self.lugar != "mixto" and any(
+            dia.lugar != self.lugar for dia in dias
+        ):
+            raise ValueError("Un día requiere un lugar no disponible en el perfil.")
+
+        return self
 
 class Ejercicio(BaseModel):
     nombre: str
@@ -212,6 +240,9 @@ def ubicaciones_declaradas(
     Devuelve las ubicaciones declaradas
     por el cliente.
     """
+
+    if perfil.disponibilidad_semanal is not None:
+        return sorted({dia.lugar for dia in perfil.disponibilidad_semanal})
 
     if perfil.lugar == "mixto":
         return [
@@ -366,6 +397,14 @@ def comprobar_elegibilidad(
             "de los disponibles."
         )
 
+    if (
+        perfil.disponibilidad_semanal is not None
+        and rutina.frecuencia_semanal != perfil.frecuencia_semanal
+    ):
+        motivos.append(
+            "La rutina no tiene la frecuencia exacta de los días elegidos."
+        )
+
     # --------------------------------------
     # REGLA 5: DURACIÓN
     # --------------------------------------
@@ -474,6 +513,17 @@ def comprobar_elegibilidad(
             "No existe una ubicación donde "
             "pueda realizarse toda la rutina "
             "con el equipamiento disponible."
+        )
+
+    # Las rutinas actuales no asignan ejercicios por día. No prometer
+    # compatibilidad mixta si algún día requiere equipo de otra sede.
+    if perfil.disponibilidad_semanal is not None and any(
+        dia.lugar not in lugares_compatibles
+        for dia in perfil.disponibilidad_semanal
+    ):
+        motivos.append(
+            "La rutina completa no se puede realizar en todos los lugares "
+            "elegidos; requiere adaptación y revisión del entrenador."
         )
 
     return motivos

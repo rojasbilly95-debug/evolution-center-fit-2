@@ -2,6 +2,12 @@
 import { NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase/server";
+import { normalizarDisponibilidad } from "@/lib/entrenamiento/disponibilidad";
+import {
+  CAMPOS_PERFIL_VERIFICABLE,
+  estadoVerificacionPerfil,
+  type PerfilVerificable,
+} from "@/lib/perfil/verificacion";
 
 // =====================================
 // TIPOS
@@ -288,6 +294,52 @@ export async function POST(request: Request) {
         `Esta rutina requiere exactamente ${rutina.frecuencia_semanal} días de entrenamiento por semana.`,
         400
       );
+    }
+
+    // Respetar los días elegidos por el cliente sin alterar los planes
+    // históricos (sus perfiles todavía pueden tener NULL).
+    const { data: perfil, error: errorPerfil } = await supabase
+      .from("perfiles_clientes")
+      .select(CAMPOS_PERFIL_VERIFICABLE)
+      .eq("usuario_id", plan.cliente_id)
+      .maybeSingle();
+
+    if (errorPerfil || !perfil) {
+      return errorJson("No se pudo verificar la disponibilidad del cliente.", 500);
+    }
+
+    if (perfil.disponibilidad_semanal != null) {
+      const preferencia = normalizarDisponibilidad(
+        perfil.disponibilidad_semanal,
+        perfil.lugar,
+        perfil.frecuencia_semanal
+      );
+
+      if (!preferencia) {
+        return errorJson("El cliente debe corregir su disponibilidad semanal.", 409);
+      }
+
+      const diasPreferidos = preferencia.map((item) => item.dia);
+      if (
+        diasPreferidos.length !== rutina.frecuencia_semanal ||
+        diasSemana.some((dia) => !diasPreferidos.includes(dia))
+      ) {
+        return errorJson(
+          "Los días del plan no coinciden con los seleccionados por el cliente. Revisa la frecuencia y solicita su verificación antes de programar.",
+          409
+        );
+      }
+
+      const verificacion = await estadoVerificacionPerfil(
+        plan.cliente_id,
+        perfil as PerfilVerificable
+      );
+      if (verificacion.estado !== "verificado") {
+        return errorJson(
+          "El entrenador debe verificar los días, lugares y modalidades actualizados antes de programar sesiones.",
+          409
+        );
+      }
     }
 
     // =====================================
@@ -650,6 +702,7 @@ export async function GET(request: Request) {
     const [
       consultaRutina,
       consultaSesiones,
+      consultaDisponibilidad,
     ] = await Promise.all([
       supabase
         .from("rutinas")
@@ -679,6 +732,12 @@ export async function GET(request: Request) {
             ascending: true,
           }
         ),
+
+      supabase
+        .from("perfiles_clientes")
+        .select("lugar,frecuencia_semanal,disponibilidad_semanal")
+        .eq("usuario_id", plan.cliente_id)
+        .maybeSingle(),
     ]);
 
     // =====================================
@@ -709,6 +768,16 @@ export async function GET(request: Request) {
       );
     }
 
+    if (consultaDisponibilidad.error || !consultaDisponibilidad.data) {
+      return errorJson("No se pudo consultar la disponibilidad del cliente.", 500);
+    }
+
+    const disponibilidad = normalizarDisponibilidad(
+      consultaDisponibilidad.data.disponibilidad_semanal,
+      consultaDisponibilidad.data.lugar,
+      consultaDisponibilidad.data.frecuencia_semanal
+    );
+
     // =====================================
     // 8. RESPUESTA FINAL
     // =====================================
@@ -729,6 +798,11 @@ export async function GET(request: Request) {
           nombreRutina:
             consultaRutina.data
               .nombre,
+          diasPreferidos: disponibilidad?.map((item) => item.dia) ?? null,
+          disponibilidadSemanal: disponibilidad,
+          disponibilidadInvalida:
+            consultaDisponibilidad.data.disponibilidad_semanal != null &&
+            disponibilidad === null,
         },
 
         sesiones: (

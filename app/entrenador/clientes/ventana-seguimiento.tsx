@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import type { PerfilVerificable } from "@/lib/perfil/verificacion";
+import { normalizarDisponibilidad, nombreDia } from "@/lib/entrenamiento/disponibilidad";
 import FotoCliente from "./foto-cliente";
 
 type Props = {
@@ -92,6 +93,14 @@ export default function VentanaSeguimiento({
           Math.pow(perfil.estatura_cm / 100, 2)
         ).toFixed(1)
       : null;
+
+  const disponibilidad = perfil
+    ? normalizarDisponibilidad(
+        perfil.disponibilidad_semanal,
+        perfil.lugar,
+        perfil.frecuencia_semanal
+      )
+    : null;
 
   return (
     <dialog
@@ -248,7 +257,7 @@ export default function VentanaSeguimiento({
                       />
 
                       <Dato
-                        titulo="Máximo de días disponibles"
+                        titulo="Días de entrenamiento elegidos"
                         valor={
                           perfil.frecuencia_semanal != null
                             ? `${perfil.frecuencia_semanal} días/semana`
@@ -270,6 +279,31 @@ export default function VentanaSeguimiento({
                         valor={mostrar(perfil.lugar)}
                       />
                     </div>
+                  </section>
+
+                  <section>
+                    <h4 className="mb-3 font-bold text-cyan-200">
+                      Días y modalidad de acompañamiento
+                    </h4>
+                    {disponibilidad ? (
+                      <ul className="space-y-2">
+                        {disponibilidad.map((item) => (
+                          <li key={item.dia} className="rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm">
+                            <span className="font-semibold">{nombreDia(item.dia)}</span>
+                            <span className="ml-2 text-slate-300">
+                              {item.lugar === "casa" ? "Casa" : "Gimnasio"} · {item.modalidad === "virtual" ? "Virtual" : "Presencial"}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm text-slate-300">
+                        El cliente todavía no ha especificado los días y modalidades por sesión.
+                      </p>
+                    )}
+                    <p className="mt-2 text-xs text-slate-400">
+                      Confirma estas preferencias con el cliente antes de aprobar su perfil o programar.
+                    </p>
                   </section>
 
                   <section>

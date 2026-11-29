@@ -9,6 +9,13 @@ import {
 
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import {
+  DIAS_SEMANA,
+  normalizarDisponibilidad,
+  type DisponibilidadDia,
+  type LugarSesion,
+  type ModalidadSesion,
+} from "@/lib/entrenamiento/disponibilidad";
 
 // ======================================================
 // EVOLUTION CENTER FIT 2.0
@@ -29,6 +36,7 @@ type Perfil = {
   equipamiento_casa?: string[] | null;
   equipamiento_gimnasio?: string[] | null;
   restricciones: string | null;
+  disponibilidad_semanal?: DisponibilidadDia[] | null;
 };
 
 type DatosFormulario = {
@@ -515,6 +523,15 @@ export default function FormularioPerfil({
     setConfirmacionMixto,
   ] = useState(false);
 
+  const [disponibilidad, setDisponibilidad] =
+    useState<DisponibilidadDia[]>(() =>
+      normalizarDisponibilidad(
+        perfilInicial?.disponibilidad_semanal,
+        perfilInicial?.lugar,
+        perfilInicial?.frecuencia_semanal
+      ) ?? []
+    );
+
   // ==================================================
   // MEDIDAS FÍSICAS
   // ==================================================
@@ -582,6 +599,13 @@ export default function FormularioPerfil({
   ) {
     if (campo === "lugar") {
       setConfirmacionMixto(false);
+      // Un cambio de lugar no permite conservar un día en un sitio
+      // que ya no está disponible para el cliente.
+      if (valor === "casa" || valor === "gimnasio") {
+        setDisponibilidad((anterior) =>
+          anterior.map((item) => ({ ...item, lugar: valor }))
+        );
+      }
     }
 
     setDatos((anterior) => ({
@@ -589,6 +613,50 @@ export default function FormularioPerfil({
       [campo]: valor,
     }));
 
+    limpiarMensajes();
+  }
+
+  function alternarDiaDisponible(dia: number) {
+    const limite = Number(datos.frecuencia_semanal);
+    if (!Number.isInteger(limite) || limite < 1 || limite > 7) {
+      setError("Primero indica cuántos días puedes entrenar.");
+      return;
+    }
+    if (!datos.lugar) {
+      setError("Primero selecciona dónde puedes entrenar.");
+      return;
+    }
+
+    setDisponibilidad((anterior) => {
+      if (anterior.some((item) => item.dia === dia)) {
+        return anterior.filter((item) => item.dia !== dia);
+      }
+      if (anterior.length >= limite) return anterior;
+
+      const lugar: LugarSesion =
+        datos.lugar === "gimnasio" ? "gimnasio" : "casa";
+      const modalidad: ModalidadSesion =
+        lugar === "gimnasio" ? "presencial" : "virtual";
+
+      return [...anterior, {
+        dia,
+        lugar,
+        modalidad,
+      }].sort((a, b) => a.dia - b.dia);
+    });
+    limpiarMensajes();
+  }
+
+  function cambiarDiaDisponible(
+    dia: number,
+    campo: "lugar" | "modalidad",
+    valor: LugarSesion | ModalidadSesion
+  ) {
+    setDisponibilidad((anterior) =>
+      anterior.map((item) =>
+        item.dia === dia ? { ...item, [campo]: valor } : item
+      )
+    );
     limpiarMensajes();
   }
 
@@ -765,6 +833,18 @@ export default function FormularioPerfil({
         );
       }
 
+      const disponibilidadValida = normalizarDisponibilidad(
+        disponibilidad,
+        datos.lugar,
+        frecuencia
+      );
+
+      if (!disponibilidadValida) {
+        throw new Error(
+          `Selecciona exactamente ${frecuencia} días y revisa el lugar y la modalidad de cada uno.`
+        );
+      }
+
       if (
         !Number.isInteger(minutos) ||
         minutos < 15 ||
@@ -874,6 +954,9 @@ export default function FormularioPerfil({
 
               frecuencia_semanal:
                 frecuencia,
+
+              disponibilidad_semanal:
+                disponibilidadValida,
 
               minutos_por_sesion:
                 minutos,
@@ -1172,7 +1255,7 @@ export default function FormularioPerfil({
 
           <CampoNumeroConFlechas
             id="frecuencia"
-            etiqueta="Máximo de días disponibles por semana"
+            etiqueta="¿Cuántos días quieres entrenar por semana?"
             valor={datos.frecuencia_semanal}
             minimo={1}
             maximo={7}
@@ -1248,6 +1331,89 @@ export default function FormularioPerfil({
             </p>
           </div>
 
+        </div>
+
+        <div className="mt-7 border-t border-[var(--ecf-border,#dce5ee)] pt-6 dark:border-white/10">
+          <h3 className="text-base font-bold">¿Qué días puedes entrenar?</h3>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+            Elige los días exactos. «Mixto» indica casa y gimnasio;
+            «virtual» indica cómo recibes la orientación, no dónde estás.
+            Las preferencias serán verificadas por tu entrenador.
+          </p>
+
+          <div className="mt-4 grid grid-cols-7 gap-1.5 sm:gap-2" role="group" aria-label="Días disponibles para entrenar">
+            {DIAS_SEMANA.map((dia) => {
+              const seleccionado = disponibilidad.some((item) => item.dia === dia.numero);
+              return (
+                <button
+                  key={dia.numero}
+                  type="button"
+                  aria-label={dia.nombre}
+                  aria-pressed={seleccionado}
+                  onClick={() => alternarDiaDisponible(dia.numero)}
+                  className={`min-h-12 rounded-xl border px-1 text-xs font-bold transition sm:text-sm ${seleccionado
+                    ? "border-cyan-400 bg-cyan-400/15 text-cyan-800 dark:text-cyan-200"
+                    : "border-slate-300 bg-slate-50 text-slate-600 dark:border-white/15 dark:bg-[#0b1729] dark:text-slate-300"}`}
+                >
+                  {dia.corto}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className={`mt-2 text-xs ${disponibilidad.length === Number(datos.frecuencia_semanal)
+            ? "text-emerald-700 dark:text-emerald-300"
+            : "text-amber-700 dark:text-amber-300"}`}>
+            {disponibilidad.length} de {datos.frecuencia_semanal || "?"} días seleccionados.
+          </p>
+
+          {disponibilidad.length > 0 && (
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              {disponibilidad.map((item) => (
+                <fieldset key={item.dia} className="rounded-xl border border-[var(--ecf-border,#dce5ee)] p-3 dark:border-white/15">
+                  <legend className="px-1 text-sm font-semibold">
+                    {DIAS_SEMANA.find((dia) => dia.numero === item.dia)?.nombre}
+                  </legend>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor={`lugar-dia-${item.dia}`} className="mb-1 block text-xs font-medium">
+                        Lugar físico
+                      </label>
+                      <select
+                        id={`lugar-dia-${item.dia}`}
+                        className={estiloCampo}
+                        value={item.lugar}
+                        disabled={datos.lugar !== "mixto"}
+                        onChange={(evento) => cambiarDiaDisponible(item.dia, "lugar", evento.target.value as LugarSesion)}
+                      >
+                        <option value="casa">Casa</option>
+                        <option value="gimnasio">Gimnasio</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor={`modalidad-dia-${item.dia}`} className="mb-1 block text-xs font-medium">
+                        Acompañamiento
+                      </label>
+                      <select
+                        id={`modalidad-dia-${item.dia}`}
+                        className={estiloCampo}
+                        value={item.modalidad}
+                        onChange={(evento) => cambiarDiaDisponible(item.dia, "modalidad", evento.target.value as ModalidadSesion)}
+                      >
+                        <option value="presencial">Presencial</option>
+                        <option value="virtual">Virtual</option>
+                      </select>
+                    </div>
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+          )}
+
+          <p className="mt-4 rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-3 text-xs leading-5 text-slate-600 dark:text-slate-300">
+            Las sesiones virtuales podrán consultarse con instrucciones y seguimiento.
+            La atención presencial y los ejercicios propuestos requieren confirmación profesional.
+          </p>
         </div>
       </section>
 
