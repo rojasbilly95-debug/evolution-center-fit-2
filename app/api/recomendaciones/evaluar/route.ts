@@ -724,12 +724,18 @@ export async function POST(request: Request) {
               "application/json",
           },
 
-          body: JSON.stringify({
-            perfil,
-            rutinas: rutinasMotor,
-            incluir_similitud: true,
-            incluir_logica_difusa: true,
-          }),
+body: JSON.stringify({
+  perfil,
+  rutinas: rutinasMotor,
+
+  // Activar embeddings únicamente cuando
+  // el servidor tenga memoria suficiente.
+  incluir_similitud:
+    process.env.IA_SIMILITUD_ACTIVA === "true",
+
+  // Mantener el análisis con lógica difusa.
+  incluir_logica_difusa: true,
+}),
 
           cache: "no-store",
 
