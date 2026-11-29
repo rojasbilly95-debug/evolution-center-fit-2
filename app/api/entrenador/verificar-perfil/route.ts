@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { admiteConfirmacion } from "@/lib/perfil/flujo-verificacion";
 
 import {
   CAMPOS_PERFIL_VERIFICABLE,
@@ -259,8 +260,25 @@ export async function POST(request: Request) {
     );
   }
 
+  if (estado === "verificado") {
+    try {
+      const revisionActual = await estadoVerificacionPerfil(
+        clienteId,
+        acceso.perfil!
+      );
+      if (!admiteConfirmacion(revisionActual.estado)) {
+        return json({
+          error: "Existe una corrección pendiente. El cliente debe actualizar su perfil antes de una nueva verificación.",
+        }, 409);
+      }
+    } catch {
+      return json({ error: "No se pudo comprobar el estado anterior de la verificación." }, 503);
+    }
+  }
+
   try {
     const admin = clientePrivadoSupabase();
+    const revisadoEn = new Date().toISOString();
 
     const { error } = await admin
       .from("verificaciones_perfil_entrenador")
@@ -279,8 +297,7 @@ export async function POST(request: Request) {
           observaciones:
             observaciones.trim(),
 
-          revisado_en:
-            new Date().toISOString(),
+          revisado_en: revisadoEn,
         },
         {
           onConflict: "cliente_id",
@@ -295,6 +312,8 @@ export async function POST(request: Request) {
       mensaje:
         "Revisión profesional registrada.",
       estado,
+      observaciones: observaciones.trim(),
+      revisadoEn,
     });
   } catch {
     return json(
