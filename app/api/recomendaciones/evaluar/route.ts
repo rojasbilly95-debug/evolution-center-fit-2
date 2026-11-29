@@ -779,7 +779,7 @@ export async function POST(request: Request) {
           body: JSON.stringify({
             perfil,
             rutinas: rutinasMotor,
-            incluir_similitud: true,
+            incluir_similitud: false,
             incluir_logica_difusa: true,
           }),
 
