@@ -23,7 +23,8 @@ function denegar(mensaje: string, status: number) {
 // =====================================
 
 export async function bloqueoIAEstudio(
-  clienteId: string
+  clienteId: string,
+  opciones: { permitirPruebaFuncional?: boolean } = {}
 ): Promise<NextResponse | null> {
   try {
     // 1. Configuración privada de Supabase.
@@ -48,24 +49,66 @@ export async function bloqueoIAEstudio(
       },
     });
 
-    // 3. Consultar inscripción del cliente.
-    const { data: participante, error } = await admin
-      .from("participantes_estudio")
-      .select("grupo_estudio,fecha_inicio_estudio")
-      .eq("cliente_id", clienteId)
-      .maybeSingle();
+    // 3. Consultar ambos modos antes de autorizar la IA.
+    const [consultaEstudio, consultaPrueba] = await Promise.all([
+      admin
+        .from("participantes_estudio")
+        .select("grupo_estudio,fecha_inicio_estudio")
+        .eq("cliente_id", clienteId)
+        .maybeSingle(),
+      admin
+        .from("participantes_prueba_funcional")
+        .select("grupo_prueba,fecha_inicio_prueba")
+        .eq("cliente_id", clienteId)
+        .maybeSingle(),
+    ]);
 
-    if (error) {
-      console.error("Error verificando grupo:", error);
+    if (consultaEstudio.error || consultaPrueba.error) {
+      console.error("Error verificando inscripciones de IA");
 
       return denegar(
-        "No se pudo verificar el grupo de investigación.",
+        "No se pudo verificar la inscripción del cliente.",
         503
       );
     }
 
-    // 4. Bloquear clientes sin inscripción verificada.
+    const participante = consultaEstudio.data;
+    const prueba = consultaPrueba.data;
+
+    if (participante && prueba) {
+      return denegar(
+        "El cliente tiene inscripciones incompatibles. Contacta al administrador.",
+        409
+      );
+    }
+
+    // 4. Pruebas GE: solo la evaluación IA puede solicitar acceso.
     if (!participante) {
+      if (prueba) {
+        if (!opciones.permitirPruebaFuncional) {
+          return denegar(
+            "La revisión y asignación mediante IA aún no están habilitadas en pruebas funcionales.",
+            403
+          );
+        }
+
+        if (prueba.grupo_prueba !== "GE") {
+          return denegar(
+            "El grupo control de prueba no tiene acceso a la IA.",
+            403
+          );
+        }
+
+        if (fechaHoyLima() < prueba.fecha_inicio_prueba) {
+          return denegar(
+            "La fecha de inicio de las pruebas funcionales aún no ha llegado.",
+            403
+          );
+        }
+
+        return null;
+      }
+
       return denegar(
         "El cliente no tiene una inscripción verificada en el estudio. La IA permanece deshabilitada.",
         403
