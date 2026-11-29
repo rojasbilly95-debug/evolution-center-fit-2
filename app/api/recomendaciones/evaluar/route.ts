@@ -224,6 +224,24 @@ async function registrarEventoIA({
       },
     });
 
+    // Nunca mezclar evaluaciones funcionales con la auditoria oficial.
+    const { data: prueba, error: errorPrueba } = await admin
+      .from("participantes_prueba_funcional")
+      .select("cliente_id")
+      .eq("cliente_id", clienteId)
+      .maybeSingle();
+
+    if (errorPrueba) {
+      console.error("Auditoria IA: no se pudo verificar el modo del cliente");
+      return;
+    }
+
+    if (prueba) {
+      // El registro de evaluaciones de prueba se incorporara
+      // en una tabla independiente en la siguiente fase.
+      return;
+    }
+
     const {
       error,
     } = await admin
@@ -377,7 +395,8 @@ export async function POST(request: Request) {
     // 5. Proteger la investigacion GE / GC.
 
     const bloqueoIA = await bloqueoIAEstudio(
-      clienteId
+      clienteId,
+      { permitirPruebaFuncional: true }
     );
 
     if (bloqueoIA) {

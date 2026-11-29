@@ -3,6 +3,7 @@ import "server-only";
 import { connection, NextResponse } from "next/server";
 import { createClient as crearClienteServidor } from "@/lib/supabase/server";
 import { createClient as crearClienteAdmin } from "@supabase/supabase-js";
+import { fechaHoyLima } from "@/lib/investigacion/calendario-estudio";
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -162,17 +163,24 @@ export async function GET(request: Request) {
       );
     }
 
-    // 7. Confirmar el modo de prueba.
+    // 7. Solo GE de prueba puede evaluar con IA desde su inscripción.
+    const evaluacionIAHabilitada =
+      prueba.grupo_prueba === "GE" &&
+      prueba.fecha_inicio_prueba <= fechaHoyLima();
+
     return NextResponse.json(
       {
         modo: "prueba_funcional",
         clienteId: prueba.cliente_id,
         grupoPrueba: prueba.grupo_prueba,
         fechaInicio: prueba.fecha_inicio_prueba,
-        iaHabilitada: false,
-        mensaje:
-          "Inscripción de prueba verificada. " +
-          "La IA todavía no está habilitada.",
+        iaHabilitada: evaluacionIAHabilitada,
+        evaluacionIAHabilitada,
+        revisionYAsignacionIAHabilitadas: false,
+        mensaje: evaluacionIAHabilitada
+          ? "Evaluación IA de prueba autorizada por grupo y fecha. " +
+            "El perfil debe estar verificado; revisión y asignación aún no están habilitadas."
+          : "La evaluación IA no está disponible para este grupo o fecha de prueba.",
       },
       {
         headers: { "Cache-Control": "no-store" },
