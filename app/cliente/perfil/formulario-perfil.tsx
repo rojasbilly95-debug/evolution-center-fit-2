@@ -28,6 +28,7 @@ type Perfil = {
   peso_kg: number | null;
   estatura_cm: number | null;
   objetivo: string;
+  objetivo_secundario?: string | null;
   experiencia: string;
   frecuencia_semanal: number;
   minutos_por_sesion: number;
@@ -42,6 +43,7 @@ type Perfil = {
 type DatosFormulario = {
   edad: string;
   objetivo: string;
+  objetivo_secundario: string;
   experiencia: string;
   frecuencia_semanal: string;
   minutos_por_sesion: string;
@@ -122,6 +124,20 @@ const equipamientos = [
     nombre: "Barra",
   },
 ];
+
+const objetivos = [
+  { valor: "perder_grasa", nombre: "Pérdida de grasa" },
+  { valor: "ganar_masa_muscular", nombre: "Ganancia muscular" },
+  { valor: "mejorar_resistencia", nombre: "Mejorar resistencia" },
+  { valor: "mejorar_condicion_fisica", nombre: "Mejorar condición física" },
+];
+
+const explicacionesObjetivo: Record<string, string> = {
+  perder_grasa: "Para perder grasa pueden combinarse fuerza y actividad aeróbica. Mantén los equipos a los que realmente tienes acceso; el objetivo no los limita.",
+  ganar_masa_muscular: "La disponibilidad y el equipamiento permiten al entrenador seleccionar una progresión de fuerza adecuada.",
+  mejorar_resistencia: "El motor considera la duración, la experiencia y los días disponibles para buscar opciones de resistencia.",
+  mejorar_condicion_fisica: "El entrenador puede combinar diferentes capacidades físicas según tu disponibilidad y nivel.",
+};
 
 const ubicacionesEquipamiento = [
   {
@@ -476,6 +492,9 @@ export default function FormularioPerfil({
       objetivo:
         perfilInicial?.objetivo ?? "",
 
+      objetivo_secundario:
+        perfilInicial?.objetivo_secundario ?? "",
+
       experiencia:
         perfilInicial?.experiencia ?? "",
 
@@ -611,6 +630,9 @@ export default function FormularioPerfil({
     setDatos((anterior) => ({
       ...anterior,
       [campo]: valor,
+      ...(campo === "objetivo" && anterior.objetivo_secundario === valor
+        ? { objetivo_secundario: "" }
+        : {}),
     }));
 
     limpiarMensajes();
@@ -861,6 +883,10 @@ export default function FormularioPerfil({
         );
       }
 
+      if (datos.objetivo_secundario === datos.objetivo) {
+        throw new Error("El objetivo secundario debe ser diferente del principal.");
+      }
+
       if (!datos.experiencia) {
         throw new Error(
           "Selecciona tu experiencia."
@@ -949,6 +975,9 @@ export default function FormularioPerfil({
               estatura_cm: estaturaValor,
 
               objetivo: datos.objetivo,
+
+              objetivo_secundario:
+                datos.objetivo_secundario || null,
 
               experiencia: datos.experiencia,
 
@@ -1179,21 +1208,11 @@ export default function FormularioPerfil({
                 Selecciona un objetivo
               </option>
 
-              <option value="perder_grasa">
-                Pérdida de grasa
-              </option>
-
-              <option value="ganar_masa_muscular">
-                Ganancia muscular
-              </option>
-
-              <option value="mejorar_resistencia">
-                Mejorar resistencia
-              </option>
-
-              <option value="mejorar_condicion_fisica">
-                Mejorar condición física
-              </option>
+              {objetivos.map((objetivo) => (
+                <option key={objetivo.valor} value={objetivo.valor}>
+                  {objetivo.nombre}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -1238,6 +1257,36 @@ export default function FormularioPerfil({
           </div>
 
         </div>
+
+        {datos.objetivo && (
+          <div className="mt-5 rounded-xl border border-cyan-300/25 bg-cyan-500/5 px-4 py-3 text-sm text-slate-600 dark:text-slate-300">
+            {explicacionesObjetivo[datos.objetivo]}
+          </div>
+        )}
+
+        {datos.objetivo && (
+          <div className="mt-5">
+            <label htmlFor="objetivo_secundario" className={estiloEtiqueta}>
+              Objetivo secundario (opcional)
+            </label>
+            <select
+              id="objetivo_secundario"
+              value={datos.objetivo_secundario}
+              onChange={(evento) => actualizarTexto("objetivo_secundario", evento.target.value)}
+              className={estiloCampo}
+            >
+              <option value="">Ninguno, solo el objetivo principal</option>
+              {objetivos.filter((objetivo) => objetivo.valor !== datos.objetivo).map((objetivo) => (
+                <option key={objetivo.valor} value={objetivo.valor}>
+                  {objetivo.nombre}
+                </option>
+              ))}
+            </select>
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Esta meta ayuda a encontrar rutinas complementarias. No sustituye tu objetivo principal ni garantiza elegibilidad.
+            </p>
+          </div>
+        )}
       </section>
 
       {/* ===============================================
@@ -1574,8 +1623,9 @@ export default function FormularioPerfil({
         </h2>
 
         <p className="mb-5 text-sm text-slate-500 dark:text-slate-400">
-          Indica las consideraciones relevantes
-          que deba conocer el entrenador.
+          Indica límites de movimiento, molestias o consideraciones
+          importantes para tu entrenador. Si también quieres ganar músculo,
+          elígelo arriba como objetivo secundario, no lo escribas aquí.
           Evita incluir información médica innecesaria.
         </p>
 
@@ -1597,7 +1647,7 @@ export default function FormularioPerfil({
               evento.target.value
             )
           }
-          placeholder="Opcional"
+          placeholder="Ej.: evitar saltos por molestias de rodilla. Si no tienes consideraciones, deja el campo vacío."
           className={estiloCampo}
         />
 

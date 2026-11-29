@@ -8,12 +8,13 @@ from pydantic import BaseModel, Field, model_validator
 
 # ==========================================
 # EVOLUTION CENTER FIT 2.0
-# MOTOR RECOMENDADOR - VERSION 0.3.0
+# MOTOR RECOMENDADOR - VERSION 0.4.0
 #
 # Fase 1: Reglas de elegibilidad
 # Fase 2: Ranking de compatibilidad
 # Fase 3: Similitud semantica opcional (embeddings)
 # Fase 4: Logica difusa opcional para rutinas elegibles
+# Fase 5: Metas secundarias y propuestas adaptables con aprobación profesional
 #
 # Siguiente fase: validacion del ranking hibrido explicable
 # ==========================================
@@ -25,7 +26,7 @@ app = FastAPI(
         "y calcular la compatibilidad entre perfiles "
         "de clientes y rutinas de entrenamiento."
     ),
-    version="0.3.0",
+    version="0.4.0",
 )
 
 
@@ -73,6 +74,7 @@ class DisponibilidadDia(BaseModel):
 
 class PerfilCliente(BaseModel):
     objetivo: Objetivo
+    objetivo_secundario: Objetivo | None = None
     experiencia: Nivel
 
     frecuencia_semanal: int = Field(
@@ -101,6 +103,9 @@ class PerfilCliente(BaseModel):
 
     @model_validator(mode="after")
     def verificar_disponibilidad(self):
+        if self.objetivo_secundario == self.objetivo:
+            raise ValueError("El objetivo secundario debe ser distinto del principal.")
+
         dias = self.disponibilidad_semanal
         if dias is None:
             return self
@@ -191,6 +196,22 @@ PESOS = {
     "lugar": 10,
     "equipamiento": 10,
 }
+
+# Complementos explícitos del prototipo, no equivalencias clínicas ni
+# autorización para aprobar una rutina de objetivo distinto.
+OBJETIVOS_COMPLEMENTARIOS = {
+    "perder_grasa": {"mejorar_condicion_fisica", "mejorar_resistencia"},
+}
+
+
+def tipo_objetivo(perfil: PerfilCliente, rutina: Rutina) -> str:
+    if rutina.objetivo == perfil.objetivo:
+        return "principal"
+    if rutina.objetivo == perfil.objetivo_secundario:
+        return "secundario"
+    if rutina.objetivo in OBJETIVOS_COMPLEMENTARIOS.get(perfil.objetivo, set()):
+        return "complementario"
+    return "distinto"
 
 
 # ==========================================
@@ -562,11 +583,13 @@ def calcular_compatibilidad(
     # 2. OBJETIVO - MAXIMO 30 PUNTOS
     # --------------------------------------
 
-    puntos["objetivo"] = (
-        PESOS["objetivo"]
-        if rutina.objetivo == perfil.objetivo
-        else 0
-    )
+    relacion_objetivo = tipo_objetivo(perfil, rutina)
+    puntos["objetivo"] = {
+        "principal": PESOS["objetivo"],
+        "secundario": 20,
+        "complementario": 12,
+        "distinto": 0,
+    }[relacion_objetivo]
 
     # --------------------------------------
     # 3. NIVEL - MAXIMO 20 PUNTOS
@@ -757,6 +780,30 @@ def evaluar_rutina(
 
     elegible = len(motivos) == 0
 
+    # Solo se propone adaptar cuando las diferencias son planificables.
+    # Equipo, experiencia, sede, tiempo y exceso de días siguen siendo
+    # bloqueos. Una rutina de menos días no puede aprobarse sin reorganizarla.
+    relacion_objetivo = tipo_objetivo(perfil, rutina)
+    motivo_objetivo = "El objetivo de la rutina no coincide."
+    motivo_frecuencia = "La rutina no tiene la frecuencia exacta de los días elegidos."
+    diferencias_planificables = {motivo_objetivo, motivo_frecuencia}
+    adaptable = (
+        not elegible
+        and all(motivo in diferencias_planificables for motivo in motivos)
+        and (motivo_objetivo not in motivos or relacion_objetivo in ("secundario", "complementario"))
+        and (motivo_frecuencia not in motivos or rutina.frecuencia_semanal < perfil.frecuencia_semanal)
+    )
+
+    ajustes_requeridos = []
+    if adaptable and motivo_objetivo in motivos:
+        ajustes_requeridos.append(
+            "Revisar y adaptar los ejercicios al objetivo principal; el objetivo complementario no lo sustituye."
+        )
+    if adaptable and motivo_frecuencia in motivos:
+        ajustes_requeridos.append(
+            f"Planificar y validar {perfil.frecuencia_semanal} días a partir de una rutina de {rutina.frecuencia_semanal}; no agregar sesiones automáticamente."
+        )
+
     # Luego calcular puntuacion
     compatibilidad = calcular_compatibilidad(
         perfil,
@@ -767,7 +814,11 @@ def evaluar_rutina(
         "rutina_id": rutina.id,
         "nombre": rutina.nombre,
         "elegible": elegible,
-                "lugares_compatibles": lugares_compatibles_rutina(
+        "estado_compatibilidad": (
+            "elegible" if elegible else "adaptable" if adaptable else "no_compatible"
+        ),
+        "ajustes_requeridos": ajustes_requeridos,
+        "lugares_compatibles": lugares_compatibles_rutina(
             perfil,
             rutina,
         ),
@@ -1038,13 +1089,15 @@ def evaluar_recomendaciones(
 
     # Orden:
     # 1. Elegibilidad obligatoria.
-    # 2. Compatibilidad heuristica.
-    # 3. Similitud como desempate.
-    # 4. ID como desempate estable.
+    # 2. Adaptación profesional posible (sin ser elegible).
+    # 3. Compatibilidad heuristica.
+    # 4. Similitud como desempate.
+    # 5. ID como desempate estable.
 
     resultados.sort(
         key=lambda resultado: (
             not resultado["elegible"],
+            resultado["estado_compatibilidad"] != "adaptable",
             -resultado["puntaje_compatibilidad"],
             -resultado.get(
                 "similitud_semantica",
@@ -1060,6 +1113,11 @@ def evaluar_recomendaciones(
         if resultado["elegible"]
     )
 
+    total_adaptables = sum(
+        1 for resultado in resultados
+        if resultado["estado_compatibilidad"] == "adaptable"
+    )
+
     metodo = (
         "reglas_ranking_v2_embeddings_desempate"
         if similitud_aplicada
@@ -1069,9 +1127,12 @@ def evaluar_recomendaciones(
     if logica_difusa_aplicada:
         metodo += "_difusa_v1"
 
+    metodo += "_adaptaciones_v1"
+
     return {
         "total_evaluadas": len(resultados),
         "total_elegibles": total_elegibles,
+        "total_adaptables": total_adaptables,
         "metodo": metodo,
         "similitud_aplicada": similitud_aplicada,
         "logica_difusa_aplicada": logica_difusa_aplicada,

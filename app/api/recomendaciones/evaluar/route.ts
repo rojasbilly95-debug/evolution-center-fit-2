@@ -453,7 +453,7 @@ export async function POST(request: Request) {
     } = await supabase
       .from("perfiles_clientes")
       .select(
-        "edad,peso_kg,estatura_cm,objetivo,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones,disponibilidad_semanal"
+        "edad,peso_kg,estatura_cm,objetivo,objetivo_secundario,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones,disponibilidad_semanal"
       )
       .eq("usuario_id", clienteId)
       .maybeSingle();
@@ -561,6 +561,7 @@ export async function POST(request: Request) {
     const resultadoVacio = {
       total_evaluadas: 0,
       total_elegibles: 0,
+      total_adaptables: 0,
       metodo: "reglas_deterministas_v1",
       similitud_aplicada: false,
       logica_difusa_aplicada: false,

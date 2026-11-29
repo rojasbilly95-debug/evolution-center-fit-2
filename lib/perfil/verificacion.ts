@@ -12,6 +12,7 @@ export type PerfilVerificable = {
   peso_kg: number | null;
   estatura_cm: number | null;
   objetivo: string | null;
+  objetivo_secundario?: string | null;
   experiencia: string | null;
   frecuencia_semanal: number | null;
   minutos_por_sesion: number | null;
@@ -24,7 +25,7 @@ export type PerfilVerificable = {
 };
 
 export const CAMPOS_PERFIL_VERIFICABLE =
-  "edad,peso_kg,estatura_cm,objetivo,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones,disponibilidad_semanal";
+  "edad,peso_kg,estatura_cm,objetivo,objetivo_secundario,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones,disponibilidad_semanal";
 
 export function clasificacionCompleta(
   perfil: PerfilVerificable
@@ -86,6 +87,10 @@ export function huellaPerfil(
     peso_kg: perfil.peso_kg,
     estatura_cm: perfil.estatura_cm,
     objetivo: perfil.objetivo,
+    // Los perfiles antiguos sin segunda meta conservan su huella.
+    ...(perfil.objetivo_secundario
+      ? { objetivo_secundario: perfil.objetivo_secundario }
+      : {}),
     experiencia: perfil.experiencia,
     frecuencia: perfil.frecuencia_semanal,
     minutos: perfil.minutos_por_sesion,

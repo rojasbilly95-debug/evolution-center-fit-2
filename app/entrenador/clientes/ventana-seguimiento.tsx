@@ -251,6 +251,13 @@ export default function VentanaSeguimiento({
                         valor={mostrar(perfil.objetivo)}
                       />
 
+                      {perfil.objetivo_secundario && (
+                        <Dato
+                          titulo="Objetivo secundario"
+                          valor={mostrar(perfil.objetivo_secundario)}
+                        />
+                      )}
+
                       <Dato
                         titulo="Experiencia"
                         valor={mostrar(perfil.experiencia)}
