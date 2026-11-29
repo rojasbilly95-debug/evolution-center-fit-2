@@ -18,6 +18,8 @@ type ResultadoRutina = {
   rutina_id: number;
   nombre: string;
   elegible: boolean;
+  estado_compatibilidad?: "elegible" | "adaptable" | "no_compatible";
+  ajustes_requeridos?: string[];
   motivos: string[];
   puntaje_compatibilidad?: number;
   desglose_puntaje?: Record<string, number>;
@@ -28,6 +30,7 @@ type ResultadoRutina = {
 type RespuestaMotor = {
   total_evaluadas: number;
   total_elegibles: number;
+  total_adaptables?: number;
   metodo: string;
   similitud_aplicada?: boolean;
   logica_difusa_aplicada?: boolean;
@@ -237,7 +240,7 @@ export default function BotonRecomendar({
       {resultado && (
         <div className="space-y-5">
           {/* RESUMEN */}
-          <div className="ecf-entrada grid gap-3 sm:grid-cols-2">
+          <div className="ecf-entrada grid gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-[var(--ecf-border,#dce5ee)] dark:border-white/10 bg-[var(--ecf-surface,#ffffff)] dark:bg-slate-800/70 p-5">
               <p className="text-sm font-medium text-[var(--ecf-muted,#64748b)] dark:text-slate-400">
                 Rutinas analizadas
@@ -255,6 +258,17 @@ export default function BotonRecomendar({
 
               <p className="mt-2 text-3xl font-bold tracking-tight text-emerald-700 dark:text-emerald-300">
                 {resultado.total_elegibles}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-amber-200 dark:border-amber-400/10 bg-[var(--ecf-surface,#ffffff)] dark:bg-slate-800/70 p-5">
+              <p className="text-sm font-medium text-[var(--ecf-muted,#64748b)] dark:text-slate-400">
+                Opciones adaptables
+              </p>
+              <p className="mt-2 text-3xl font-bold tracking-tight text-amber-700 dark:text-amber-300">
+                {resultado.total_adaptables ?? 0}
+              </p>
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                Requieren un plan ajustado y nueva validación.
               </p>
             </div>
           </div>
@@ -319,12 +333,16 @@ export default function BotonRecomendar({
                       <span
                         className={`rounded-full px-3 py-1.5 text-xs font-semibold ${rutina.elegible
                           ? "bg-emerald-50 dark:bg-emerald-400/10 text-emerald-700 dark:text-emerald-300"
-                          : "bg-amber-50 dark:bg-amber-400/10 text-amber-800 dark:text-amber-300"
+                          : rutina.estado_compatibilidad === "adaptable"
+                            ? "bg-amber-50 dark:bg-amber-400/10 text-amber-800 dark:text-amber-300"
+                            : "bg-rose-50 dark:bg-rose-400/10 text-rose-800 dark:text-rose-300"
                           }`}
                       >
                         {rutina.elegible
                           ? "Elegible"
-                          : "No elegible"}
+                          : rutina.estado_compatibilidad === "adaptable"
+                            ? "Adaptable · Revisión necesaria"
+                            : "No elegible"}
                       </span>
                     </div>
 
@@ -482,10 +500,22 @@ export default function BotonRecomendar({
                       <p>
                         {rutina.elegible
                           ? "Cumple las reglas iniciales de elegibilidad. Pendiente de revisión profesional."
+                          : rutina.estado_compatibilidad === "adaptable"
+                            ? "Es una posible base para un plan personalizado, pero todavía no es elegible. El entrenador debe realizar y validar los ajustes indicados."
                           : rutina.motivos[0] ??
                           "No cumple los criterios obligatorios."}
                       </p>
                     </div>
+
+                    {rutina.estado_compatibilidad === "adaptable" &&
+                      rutina.ajustes_requeridos &&
+                      rutina.ajustes_requeridos.length > 0 && (
+                        <ul className="mt-3 list-disc space-y-1 pl-6 text-xs leading-5 text-amber-800 dark:text-amber-200">
+                          {rutina.ajustes_requeridos.map((ajuste) => (
+                            <li key={ajuste}>{ajuste}</li>
+                          ))}
+                        </ul>
+                      )}
 
                     {/* DETALLES DESPLEGABLES */}
                     <details className="group mt-5 rounded-xl border border-[var(--ecf-border,#dce5ee)] dark:border-white/10 bg-slate-50 dark:bg-slate-950/30">
