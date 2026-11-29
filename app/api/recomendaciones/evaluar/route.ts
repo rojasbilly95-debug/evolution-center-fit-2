@@ -1,4 +1,3 @@
-
 import "server-only";
 
 import { bloqueoIAEstudio } from "@/lib/investigacion/bloqueo-ia-estudio";
@@ -9,9 +8,19 @@ import {
   createClient as crearClienteAdmin,
 } from "@supabase/supabase-js";
 
+// ============================================
 // EVOLUTION CENTER FIT 2.0
-// FASE 111.17.3
-// Evaluacion IA y registro de compatibilidad.
+// FASE 114.3
+// Evaluación IA y registro de compatibilidad.
+// Corrección del timeout con FastAPI en Render.
+// ============================================
+
+// Tiempo máximo de ejecución permitido para
+// esta función de Vercel.
+//
+// Requiere una configuración de Vercel que
+// admita esta duración, como Fluid Compute.
+export const maxDuration = 120;
 
 type EjercicioMotor = {
   nombre: string;
@@ -62,6 +71,10 @@ const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const MAX_RUTINAS_DETALLE = 50;
+
+// ============================================
+// VALIDACIONES GENERALES
+// ============================================
 
 function esObjeto(
   valor: unknown
@@ -224,23 +237,39 @@ async function registrarEventoIA({
       },
     });
 
-    // Nunca mezclar evaluaciones funcionales con la auditoria oficial.
-    const { data: prueba, error: errorPrueba } = await admin
+    // ==========================================
+    // AISLAMIENTO DE PRUEBAS FUNCIONALES
+    // ==========================================
+
+    // Nunca mezclar evaluaciones funcionales
+    // con la auditoría del estudio oficial.
+
+    const {
+      data: prueba,
+      error: errorPrueba,
+    } = await admin
       .from("participantes_prueba_funcional")
       .select("cliente_id")
       .eq("cliente_id", clienteId)
       .maybeSingle();
 
     if (errorPrueba) {
-      console.error("Auditoria IA: no se pudo verificar el modo del cliente");
+      console.error(
+        "Auditoria IA: no se pudo verificar el modo del cliente"
+      );
       return;
     }
 
     if (prueba) {
-      // El registro de evaluaciones de prueba se incorporara
-      // en una tabla independiente en la siguiente fase.
+      // El registro independiente de
+      // evaluaciones funcionales se
+      // incorporará en la siguiente fase.
       return;
     }
+
+    // ==========================================
+    // AUDITORÍA DEL ESTUDIO OFICIAL
+    // ==========================================
 
     const {
       error,
@@ -268,7 +297,8 @@ async function registrarEventoIA({
               total_elegibles:
                 resumen.total_elegibles,
 
-              metodo: resumen.metodo,
+              metodo:
+                resumen.metodo,
 
               similitud_aplicada:
                 resumen.similitud_aplicada,
@@ -302,12 +332,14 @@ async function registrarEventoIA({
 }
 
 // ============================================
-// ENDPOINT DE EVALUACION
+// ENDPOINT DE EVALUACIÓN
 // ============================================
 
 export async function POST(request: Request) {
   try {
-    // 1. Validar cliente.
+    // ==========================================
+    // 1. VALIDAR CLIENTE
+    // ==========================================
 
     const body: unknown = await request
       .json()
@@ -329,7 +361,9 @@ export async function POST(request: Request) {
 
     const supabase = await createClient();
 
-    // 2. Verificar autenticacion.
+    // ==========================================
+    // 2. VERIFICAR AUTENTICACIÓN
+    // ==========================================
 
     const {
       data: auth,
@@ -345,7 +379,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. Comprobar rol entrenador.
+    // ==========================================
+    // 3. COMPROBAR ROL ENTRENADOR
+    // ==========================================
 
     const {
       data: acceso,
@@ -366,7 +402,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 4. Comprobar asignacion activa.
+    // ==========================================
+    // 4. COMPROBAR ASIGNACIÓN ACTIVA
+    // ==========================================
 
     const {
       data: asignacion,
@@ -392,7 +430,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 5. Proteger la investigacion GE / GC.
+    // ==========================================
+    // 5. PROTEGER INVESTIGACIÓN GE / GC
+    // ==========================================
 
     const bloqueoIA = await bloqueoIAEstudio(
       clienteId,
@@ -403,18 +443,18 @@ export async function POST(request: Request) {
       return bloqueoIA;
     }
 
-        // ============================================
-    // 6. OBTENER Y VERIFICAR PERFIL DEL CLIENTE
-    // ============================================
+    // ==========================================
+    // 6. OBTENER Y VERIFICAR PERFIL
+    // ==========================================
 
     const {
       data: perfil,
       error: errorPerfil,
     } = await supabase
       .from("perfiles_clientes")
-.select(
-  "edad,peso_kg,estatura_cm,objetivo,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones"
-)
+      .select(
+        "edad,peso_kg,estatura_cm,objetivo,experiencia,frecuencia_semanal,minutos_por_sesion,lugar,equipamiento,equipamiento_casa,equipamiento_gimnasio,restricciones"
+      )
       .eq("usuario_id", clienteId)
       .maybeSingle();
 
@@ -437,9 +477,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // --------------------------------------------
+    // ==========================================
     // VERIFICAR INFORMACIÓN NECESARIA
-    // --------------------------------------------
+    // ==========================================
 
     if (
       !perfil.objetivo ||
@@ -454,9 +494,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // --------------------------------------------
-    // VERIFICACIÓN PROFESIONAL DEL ENTRENADOR
-    // --------------------------------------------
+    // ==========================================
+    // VERIFICACIÓN PROFESIONAL
+    // ==========================================
 
     const verificacion =
       await estadoVerificacionPerfil(
@@ -473,9 +513,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // --------------------------------------------
-    // PERFIL AUTORIZADO PARA LA EVALUACIÓN
-    // --------------------------------------------
+    // ==========================================
+    // PERFIL AUTORIZADO PARA EVALUACIÓN
+    // ==========================================
 
     // El perfil incluye:
     //
@@ -489,13 +529,14 @@ export async function POST(request: Request) {
     // - Equipamiento de gimnasio
     // - Restricciones declaradas
     //
-    // Los campos de equipamiento por ubicación
-    // se enviarán al motor FastAPI.
+    // Estos datos se envían al motor FastAPI.
     //
-    // La verificación del entrenador no demuestra
-    // por sí misma que una sesión se haya realizado.
+    // La verificación del entrenador no
+    // demuestra que una sesión haya ocurrido.
 
-    // 7. Obtener rutinas publicadas.
+    // ==========================================
+    // 7. OBTENER RUTINAS PUBLICADAS
+    // ==========================================
 
     const {
       data: rutinas,
@@ -537,7 +578,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 8. Consultar relaciones.
+    // ==========================================
+    // 8. CONSULTAR RELACIONES
+    // ==========================================
 
     const {
       data: relaciones,
@@ -576,7 +619,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 9. Consultar ejercicios activos.
+    // ==========================================
+    // 9. CONSULTAR EJERCICIOS ACTIVOS
+    // ==========================================
 
     const {
       data: ejercicios,
@@ -600,7 +645,9 @@ export async function POST(request: Request) {
       )
     );
 
-    // 10. Preparar rutinas para el motor.
+    // ==========================================
+    // 10. PREPARAR RUTINAS PARA EL MOTOR
+    // ==========================================
 
     const rutinasMotor: RutinaMotor[] = [];
 
@@ -682,7 +729,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 11. Configuracion privada de FastAPI.
+    // ==========================================
+    // 11. CONFIGURACIÓN PRIVADA DE FASTAPI
+    // ==========================================
 
     const servicio =
       process.env.IA_SERVICE_URL;
@@ -704,7 +753,10 @@ export async function POST(request: Request) {
       );
     }
 
-    // 12. Solicitar evaluacion a FastAPI.
+    // ==========================================
+    // 12. CONEXIÓN SEGURA CON FASTAPI
+    // FASE 114.3
+    // ==========================================
 
     const inicioMotor = Date.now();
 
@@ -733,18 +785,52 @@ export async function POST(request: Request) {
 
           cache: "no-store",
 
+          // Antes: 45000 milisegundos.
+          // Ahora: 90000 milisegundos.
+          //
+          // Se amplía el tiempo para permitir
+          // que Render inicie el servicio y
+          // procese las recomendaciones.
           signal:
-            AbortSignal.timeout(45000),
+            AbortSignal.timeout(90000),
         }
       );
-    } catch {
+
+    } catch (error) {
+      const duracionMs =
+        Date.now() - inicioMotor;
+
+      // ========================================
+      // DIAGNÓSTICO PRIVADO DEL ERROR
+      // ========================================
+
+      // Solo se registra el tipo de error y
+      // la duración de la solicitud.
+      //
+      // No registrar la clave de FastAPI,
+      // credenciales ni datos del cliente.
+
+      console.error(
+        "FastAPI: fallo durante la conexión",
+        {
+          tipo:
+            error instanceof Error
+              ? error.name
+              : "desconocido",
+
+          duracionMs,
+        }
+      );
+
+      // Mantener separada la auditoría
+      // del estudio oficial.
+
       await registrarEventoIA({
         entrenadorId,
         clienteId,
         resultado: "error_api",
         codigoHttp: 503,
-        duracionMs:
-          Date.now() - inicioMotor,
+        duracionMs,
       });
 
       return respuestaError(
@@ -753,7 +839,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 13. Comprobar estado HTTP.
+    // ==========================================
+    // 13. COMPROBAR ESTADO HTTP
+    // ==========================================
 
     if (!respuestaIA.ok) {
       console.error(
@@ -776,7 +864,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 14. Leer JSON del motor.
+    // ==========================================
+    // 14. LEER JSON DEL MOTOR
+    // ==========================================
 
     let resultado: unknown;
 
@@ -798,7 +888,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 15. Validar la estructura.
+    // ==========================================
+    // 15. VALIDAR ESTRUCTURA DE RESPUESTA
+    // ==========================================
 
     if (
       !esObjeto(resultado) ||
@@ -823,8 +915,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 16. Registrar evaluacion exitosa
-    // con sus detalles de compatibilidad.
+    // ==========================================
+    // 16. REGISTRAR EVALUACIÓN EXITOSA
+    // ==========================================
 
     await registrarEventoIA({
       entrenadorId,
@@ -838,8 +931,9 @@ export async function POST(request: Request) {
         resumirEvaluacion(resultado),
     });
 
-    // 17. Conservar la respuesta completa
-    // para la pantalla del entrenador.
+    // ==========================================
+    // 17. DEVOLVER RESULTADO AL ENTRENADOR
+    // ==========================================
 
     return NextResponse.json(
       {
@@ -852,6 +946,7 @@ export async function POST(request: Request) {
         },
       }
     );
+
   } catch (error) {
     console.error(
       "Error en la integración con IA:",
