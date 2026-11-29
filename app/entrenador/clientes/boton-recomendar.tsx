@@ -84,8 +84,10 @@ function IconoAnalisis() {
 
 export default function BotonRecomendar({
   clienteId,
+  revisionHabilitada,
 }: {
   clienteId: string;
+  revisionHabilitada: boolean;
 }) {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
@@ -288,6 +290,24 @@ export default function BotonRecomendar({
               </p>
             </div>
           </div>
+
+          {!revisionHabilitada && (
+            <div
+              role="status"
+              className="rounded-xl border border-cyan-300/40 bg-cyan-50 px-4 py-4 text-sm leading-6 text-cyan-900 dark:bg-cyan-400/10 dark:text-cyan-100"
+            >
+              <p className="font-semibold">
+                Prueba funcional: evaluación de solo lectura
+              </p>
+              <p className="mt-1">
+                Puedes revisar las puntuaciones, motivos y ajustes
+                sugeridos. Las decisiones de aprobar, solicitar ajustes,
+                rechazar o asignar una rutina todavía no están habilitadas
+                en este modo. Para comprobar ese flujo completo se necesita
+                un entorno de pruebas separado del estudio.
+              </p>
+            </div>
+          )}
 
           {/* DESCRIPCION DEL RANKING */}
           {resultado.resultados.length > 0 && (
@@ -631,13 +651,15 @@ export default function BotonRecomendar({
                     </details>
 
                     {/* REVISION PROFESIONAL */}
-                    <RevisionRutina
-                      clienteId={clienteId}
-                      rutinaId={rutina.rutina_id}
-                      rutinaNombre={rutina.nombre}
-                      elegible={rutina.elegible}
-                      requiereRevisionConsideraciones={rutina.revision_consideraciones_requerida ?? false}
-                    />
+                    {revisionHabilitada && (
+                      <RevisionRutina
+                        clienteId={clienteId}
+                        rutinaId={rutina.rutina_id}
+                        rutinaNombre={rutina.nombre}
+                        elegible={rutina.elegible}
+                        requiereRevisionConsideraciones={rutina.revision_consideraciones_requerida ?? false}
+                      />
+                    )}
                   </li>
                 );
 
