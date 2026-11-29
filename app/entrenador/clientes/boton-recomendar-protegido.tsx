@@ -151,7 +151,10 @@ export default async function BotonRecomendarProtegido({
           GE · Prueba funcional
         </span>
 
-        <BotonRecomendar clienteId={clienteId} />
+        <BotonRecomendar
+          clienteId={clienteId}
+          revisionHabilitada={false}
+        />
 
         <p className="text-xs text-slate-400">
           La evaluación IA está habilitada.
@@ -219,7 +222,10 @@ export default async function BotonRecomendarProtegido({
     }
 
     return (
-      <BotonRecomendar clienteId={clienteId} />
+      <BotonRecomendar
+        clienteId={clienteId}
+        revisionHabilitada={true}
+      />
     );
   }
 
