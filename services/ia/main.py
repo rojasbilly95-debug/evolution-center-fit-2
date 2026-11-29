@@ -68,6 +68,27 @@ class DisponibilidadDia(BaseModel):
     modalidad: Literal["presencial", "virtual"]
 
 
+class ConsideracionesEntrenamiento(BaseModel):
+    version: Literal[1] = 1
+    estado: Literal["ninguna", "limitaciones", "conversar"]
+    zonas: list[Literal[
+        "rodillas", "espalda", "hombros", "munecas", "tobillos", "otra"
+    ]] = Field(default_factory=list, max_length=6)
+    evitar: list[Literal[
+        "saltos", "correr", "cargas_altas", "flexion_profunda"
+    ]] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def verificar_respuestas(self):
+        if len(set(self.zonas)) != len(self.zonas):
+            raise ValueError("Las zonas no pueden repetirse.")
+        if len(set(self.evitar)) != len(self.evitar):
+            raise ValueError("Los movimientos no pueden repetirse.")
+        if self.estado != "limitaciones" and (self.zonas or self.evitar):
+            raise ValueError("Sin limitaciones declaradas no deben indicarse zonas o movimientos.")
+        return self
+
+
 # ==========================================
 # MODELOS DE DATOS
 # ==========================================
@@ -100,6 +121,10 @@ class PerfilCliente(BaseModel):
 
     # Opcional: los perfiles anteriores permanecen compatibles.
     disponibilidad_semanal: list[DisponibilidadDia] | None = None
+
+    # Declaración del cliente: no se interpreta como diagnóstico.
+    consideraciones_entrenamiento: ConsideracionesEntrenamiento | None = None
+    restricciones: str | None = None  # Notas libres históricas.
 
     @model_validator(mode="after")
     def verificar_disponibilidad(self):
@@ -212,6 +237,33 @@ def tipo_objetivo(perfil: PerfilCliente, rutina: Rutina) -> str:
     if rutina.objetivo in OBJETIVOS_COMPLEMENTARIOS.get(perfil.objetivo, set()):
         return "complementario"
     return "distinto"
+
+
+def avisos_consideraciones(perfil: PerfilCliente) -> list[str]:
+    """No inferir contraindicaciones médicas a partir de texto o casillas."""
+    datos = perfil.consideraciones_entrenamiento
+    avisos = []
+
+    if datos is not None and datos.estado == "conversar":
+        avisos.append(
+            "El cliente solicita conversar con el entrenador antes de validar su plan."
+        )
+    elif datos is not None and datos.estado == "limitaciones":
+        avisos.append(
+            "El cliente declaró zonas o movimientos que deben revisarse antes de aprobar ejercicios."
+        )
+
+    if perfil.restricciones and perfil.restricciones.strip():
+        avisos.append(
+            "Existen observaciones escritas por el cliente pendientes de revisión profesional."
+        )
+
+    if avisos:
+        avisos.append(
+            "El motor todavía no determina contraindicaciones a partir de estas respuestas. "
+            "El entrenador debe contrastarlas con cada ejercicio."
+        )
+    return avisos
 
 
 # ==========================================
@@ -814,6 +866,7 @@ def evaluar_rutina(
         "rutina_id": rutina.id,
         "nombre": rutina.nombre,
         "elegible": elegible,
+        "revision_consideraciones_requerida": bool(avisos_consideraciones(perfil)),
         "estado_compatibilidad": (
             "elegible" if elegible else "adaptable" if adaptable else "no_compatible"
         ),
@@ -1128,11 +1181,16 @@ def evaluar_recomendaciones(
         metodo += "_difusa_v1"
 
     metodo += "_adaptaciones_v1"
+    metodo += "_consideraciones_v1"
+
+    advertencias_consideraciones = avisos_consideraciones(solicitud.perfil)
 
     return {
         "total_evaluadas": len(resultados),
         "total_elegibles": total_elegibles,
         "total_adaptables": total_adaptables,
+        "revision_consideraciones_requerida": bool(advertencias_consideraciones),
+        "advertencias_consideraciones": advertencias_consideraciones,
         "metodo": metodo,
         "similitud_aplicada": similitud_aplicada,
         "logica_difusa_aplicada": logica_difusa_aplicada,
