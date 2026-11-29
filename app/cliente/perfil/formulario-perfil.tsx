@@ -1336,9 +1336,12 @@ export default function FormularioPerfil({
         <div className="mt-7 border-t border-[var(--ecf-border,#dce5ee)] pt-6 dark:border-white/10">
           <h3 className="text-base font-bold">¿Qué días puedes entrenar?</h3>
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-            Elige los días exactos. «Mixto» indica casa y gimnasio;
-            «virtual» indica cómo recibes la orientación, no dónde estás.
-            Las preferencias serán verificadas por tu entrenador.
+            Elige los días exactos de la semana. Si entrenas solo en casa
+            o solo en el gimnasio, ese lugar se aplicará automáticamente
+            a todos los días. Con «Mixto» podrás elegir casa o gimnasio
+            para cada día. La modalidad virtual indica cómo recibes
+            orientación, no dónde entrenas. Tu entrenador verificará
+            estas preferencias.
           </p>
 
           <div className="mt-4 grid grid-cols-7 gap-1.5 sm:gap-2" role="group" aria-label="Días disponibles para entrenar">
@@ -1374,25 +1377,30 @@ export default function FormularioPerfil({
                   <legend className="px-1 text-sm font-semibold">
                     {DIAS_SEMANA.find((dia) => dia.numero === item.dia)?.nombre}
                   </legend>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor={`lugar-dia-${item.dia}`} className="mb-1 block text-xs font-medium">
-                        Lugar físico
-                      </label>
-                      <select
-                        id={`lugar-dia-${item.dia}`}
-                        className={estiloCampo}
-                        value={item.lugar}
-                        disabled={datos.lugar !== "mixto"}
-                        onChange={(evento) => cambiarDiaDisponible(item.dia, "lugar", evento.target.value as LugarSesion)}
-                      >
-                        <option value="casa">Casa</option>
-                        <option value="gimnasio">Gimnasio</option>
-                      </select>
-                    </div>
+                  <div className={datos.lugar === "mixto" ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
+                    {datos.lugar === "mixto" ? (
+                      <div>
+                        <label htmlFor={`lugar-dia-${item.dia}`} className="mb-1 block text-xs font-medium">
+                          ¿Dónde entrenarás este día?
+                        </label>
+                        <select
+                          id={`lugar-dia-${item.dia}`}
+                          className={estiloCampo}
+                          value={item.lugar}
+                          onChange={(evento) => cambiarDiaDisponible(item.dia, "lugar", evento.target.value as LugarSesion)}
+                        >
+                          <option value="casa">Casa</option>
+                          <option value="gimnasio">Gimnasio</option>
+                        </select>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Lugar fijo: {datos.lugar === "gimnasio" ? "Gimnasio" : "Casa"}
+                      </p>
+                    )}
                     <div>
                       <label htmlFor={`modalidad-dia-${item.dia}`} className="mb-1 block text-xs font-medium">
-                        Acompañamiento
+                        Modalidad de acompañamiento
                       </label>
                       <select
                         id={`modalidad-dia-${item.dia}`}
