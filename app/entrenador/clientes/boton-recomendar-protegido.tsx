@@ -8,6 +8,7 @@ import {
 } from "@/lib/investigacion/calendario-estudio";
 
 import BotonRecomendar from "./boton-recomendar";
+import { guardadoBorradoresAisladoHabilitado } from "@/lib/entrenamiento/planes-pruebas-aisladas";
 
 type Props = {
   clienteId: string;
@@ -154,6 +155,7 @@ export default async function BotonRecomendarProtegido({
         <BotonRecomendar
           clienteId={clienteId}
           revisionHabilitada={false}
+          guardadoAisladoHabilitado={guardadoBorradoresAisladoHabilitado()}
         />
 
         <p className="text-xs text-slate-400">

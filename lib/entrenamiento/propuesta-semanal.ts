@@ -48,6 +48,7 @@ export type PropuestaSemanal = {
 
 export type PerfilPropuesta = {
   objetivo: string;
+  objetivo_secundario?: string | null;
   experiencia: string;
   minutos_por_sesion: number;
   frecuencia_semanal: number;
@@ -195,7 +196,11 @@ export function proponerSemana(
     const elegidos: EjercicioPropuesto[] = [];
     const grupos = new Set<string>();
     function seleccionar(opcion: EjercicioPropuesto) {
-      if (elegidos.length >= cantidadPorDia || grupos.has(normalizar(opcion.grupo))) {
+      // Dos variantes aeróbicas de un mismo día no representan necesariamente
+      // más cobertura; evitar duplicarlas en el borrador inicial.
+      if (elegidos.length >= cantidadPorDia || grupos.has(normalizar(opcion.grupo)) ||
+          (opcion.tipo === "aerobico" && elegidos.some((e) => e.tipo === "aerobico")) ||
+          (opcion.tipo === "movilidad" && elegidos.some((e) => e.tipo === "movilidad"))) {
         return;
       }
       elegidos.push(opcion);

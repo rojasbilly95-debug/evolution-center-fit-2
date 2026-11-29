@@ -88,9 +88,11 @@ function IconoAnalisis() {
 export default function BotonRecomendar({
   clienteId,
   revisionHabilitada,
+  guardadoAisladoHabilitado = false,
 }: {
   clienteId: string;
   revisionHabilitada: boolean;
+  guardadoAisladoHabilitado?: boolean;
 }) {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
@@ -313,7 +315,12 @@ export default function BotonRecomendar({
           )}
 
           {resultado.total_elegibles === 0 && resultado.propuesta_semanal && (
-            <PropuestaSemanalEditor propuesta={resultado.propuesta_semanal} />
+            <PropuestaSemanalEditor
+              key={clienteId}
+              propuesta={resultado.propuesta_semanal}
+              clienteId={clienteId}
+              guardadoAisladoHabilitado={guardadoAisladoHabilitado}
+            />
           )}
 
           {/* DESCRIPCION DEL RANKING */}
