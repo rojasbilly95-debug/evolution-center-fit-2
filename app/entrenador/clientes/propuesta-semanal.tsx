@@ -20,6 +20,7 @@ import {
   nombreProvisional,
   sugerirAlternativas,
 } from "@/lib/entrenamiento/alternativas-catalogo";
+import type { DecisionBorrador, EstadoBorrador } from "@/lib/entrenamiento/revision-borradores";
 
 type CampoNumero = "series" | "repeticiones" | "minutos" | "descanso_segundos";
 
@@ -109,6 +110,13 @@ export default function PropuestaSemanalEditor({
     ejercicios: dia.ejercicios.map(iniciarEjercicio),
   })));
   const [version, setVersion] = useState(0);
+  const [estadoRevision, setEstadoRevision] = useState<EstadoBorrador>("borrador");
+  const [revisionHabilitada, setRevisionHabilitada] = useState(false);
+  const [observacionesRevision, setObservacionesRevision] = useState("");
+  const [revisadoEn, setRevisadoEn] = useState<string | null>(null);
+  const [confirmacionProfesional, setConfirmacionProfesional] = useState(false);
+  const [revisando, setRevisando] = useState(false);
+  const [cambiosSinGuardar, setCambiosSinGuardar] = useState(false);
   const [consultando, setConsultando] = useState(guardadoHabilitado);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState("");
@@ -145,13 +153,20 @@ export default function PropuestaSemanalEditor({
         if (!respuesta.ok) throw new Error(datos.error ?? "No se pudo consultar el borrador.");
         if (!activo) return;
         if (Number.isSafeInteger(datos.version)) setVersion(datos.version);
+        setRevisionHabilitada(datos.revisionHabilitada === true);
         if (datos.desactualizado) {
           setMensaje("El perfil cambió desde el borrador anterior. Guarda una nueva versión después de revisarlo.");
         } else if (datos.plan?.sesiones) {
           const validacion = validarBorradorPlan(propuesta, datos.plan.sesiones);
           if (validacion.valido) {
             setSesiones(validacion.sesiones);
-            setMensaje("Borrador recuperado. Puedes continuar donde lo dejaste.");
+            setEstadoRevision(datos.estado ?? "borrador");
+            setObservacionesRevision(datos.observacionesRevision ?? "");
+            setRevisadoEn(datos.revisadoEn ?? null);
+            setCambiosSinGuardar(false);
+            setMensaje(datos.estado === "aprobado"
+              ? "Plan aprobado por el entrenador; aún no está asignado al cliente."
+              : "Borrador recuperado. Puedes continuar donde lo dejaste.");
           } else {
             setMensaje("El borrador guardado ya no coincide con el catálogo. Revísalo antes de guardar otra versión.");
           }
@@ -171,6 +186,7 @@ export default function PropuestaSemanalEditor({
       ? { ...sesion, ejercicios: accion(sesion.ejercicios) }
       : sesion));
     setMensaje("");
+    setCambiosSinGuardar(true);
   }
 
   function cambiar(dia: DiaPropuesto, posicion: number, id: number) {
@@ -250,6 +266,7 @@ export default function PropuestaSemanalEditor({
     const resultado = completarSemanaDesdeReferencias(sesiones, referencias, propuesta.minutos_maximos);
     setSesiones(resultado.sesiones);
     setMensaje("");
+    if (resultado.ejerciciosActualizados > 0) setCambiosSinGuardar(true);
     setMensajeReferencias(resultado.ejerciciosActualizados > 0
       ? `${resultado.ejerciciosActualizados} ejercicios actualizados; revisa los valores antes de copiar.` +
         (resultado.omitidosPorTiempo > 0 ? ` ${resultado.omitidosPorTiempo} sin completar por límite de tiempo.` : "")
@@ -302,11 +319,46 @@ export default function PropuestaSemanalEditor({
       const datos = await respuesta.json();
       if (!respuesta.ok) throw new Error(datos.error ?? "No se pudo guardar.");
       setVersion(datos.version);
+      setEstadoRevision("borrador");
+      setObservacionesRevision("");
+      setRevisadoEn(null);
+      setConfirmacionProfesional(false);
+      setCambiosSinGuardar(false);
       setMensaje(`Borrador guardado (versión ${datos.version}). ${datos.faltantes?.length ? `Faltan ${datos.faltantes.length} detalles para completarlo.` : "Listo para revisión del entrenador; aún no asignado."}`);
     } catch (error) {
       setMensaje(error instanceof Error ? error.message : "No se pudo guardar el borrador.");
     } finally {
       setGuardando(false);
+    }
+  }
+
+  async function revisar(decision: DecisionBorrador) {
+    if (!revisionHabilitada || !guardadoHabilitado || consultando || guardando || revisando ||
+        version === 0 || cambiosSinGuardar || estadoRevision !== "borrador") return;
+    setRevisando(true);
+    setMensaje("");
+    try {
+      const respuesta = await fetch("/api/planes-personalizados/borrador", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ clienteId, version, decision, observaciones: observacionesRevision, confirmacionProfesional }),
+      });
+      const datos = await respuesta.json();
+      if (!respuesta.ok) throw new Error(datos.error ?? "No se pudo registrar la revisión.");
+      setVersion(datos.version);
+      setEstadoRevision(datos.estado);
+      setRevisadoEn(datos.revisadoEn);
+      setConfirmacionProfesional(false);
+      setMensaje(datos.estado === "aprobado"
+        ? "Aprobación profesional registrada. El plan NO está asignado todavía."
+        : datos.estado === "ajustes_solicitados"
+          ? "Se solicitaron ajustes. Edita y guarda una nueva versión antes de volver a revisar."
+          : "Borrador rechazado. Para reconsiderarlo, edita y guarda una nueva versión.");
+    } catch (error) {
+      setMensaje(error instanceof Error ? error.message : "No se pudo registrar la revisión.");
+    } finally {
+      setRevisando(false);
     }
   }
 
@@ -663,7 +715,8 @@ export default function PropuestaSemanalEditor({
         Revisa duración, intensidad y seguridad. Esto es un borrador: no se asigna al cliente.
       </p>
       {guardadoHabilitado ? (
-        <button type="button" onClick={guardar} disabled={consultando || guardando || !validacion.valido}
+        <button type="button" onClick={guardar} disabled={consultando || guardando || revisando || !validacion.valido ||
+          (estadoRevision !== "borrador" && !cambiosSinGuardar)}
           className="w-full rounded-xl bg-emerald-300 px-4 py-3 text-sm font-bold text-emerald-950 disabled:opacity-40 sm:w-auto">
           {consultando ? "Recuperando borrador..." : guardando ? "Guardando..." : "Guardar borrador"}
         </button>
@@ -679,6 +732,73 @@ export default function PropuestaSemanalEditor({
         </button>
       )}
       {mensaje && <p role="status" className="text-sm text-violet-800 dark:text-violet-200">{mensaje}</p>}
+      {guardadoHabilitado && revisionHabilitada && (
+        <div className="space-y-3 rounded-xl border border-cyan-500/40 bg-cyan-50/70 p-4 dark:bg-cyan-400/5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h5 className="text-sm font-bold">V13 · Decisión del entrenador</h5>
+            <span className="rounded-full border border-cyan-500/40 px-2 py-1 text-xs font-semibold">
+              {estadoRevision === "aprobado" ? "Aprobado · no asignado"
+                : estadoRevision === "ajustes_solicitados" ? "Cambios solicitados"
+                  : estadoRevision === "rechazado" ? "Rechazado" : "Pendiente de revisión"}
+            </span>
+          </div>
+          {revisadoEn && <p className="text-xs text-slate-600 dark:text-slate-300">
+            Última revisión: {new Date(revisadoEn).toLocaleString("es-PE")}
+          </p>}
+          <p className="text-xs leading-5 text-slate-700 dark:text-slate-300">
+            La decisión se aplica exclusivamente a la versión guardada. No programa sesiones ni asigna una rutina.
+            {estadoRevision !== "borrador" && " Si modificas el plan y lo guardas, la revisión anterior deja de ser válida."}
+          </p>
+          {cambiosSinGuardar && (
+            <p role="alert" className="rounded-lg bg-amber-100 p-2 text-xs text-amber-900 dark:bg-amber-300/10 dark:text-amber-200">
+              Tienes cambios sin guardar. Guárdalos antes de registrar una decisión.
+            </p>
+          )}
+          {validacion.valido && validacion.faltantes.length > 0 && (
+            <p className="text-xs text-amber-800 dark:text-amber-200">
+              La aprobación está bloqueada: faltan {validacion.faltantes.length} detalles, incluidos los nombres provisionales.
+              Sí puedes solicitar cambios o rechazar el borrador con una explicación.
+            </p>
+          )}
+          <label className="block text-xs font-semibold">
+            Observaciones profesionales {estadoRevision === "borrador" ? "(obligatorias para cambios o rechazo)" : "(registradas)"}
+            <textarea rows={3} maxLength={1000} value={observacionesRevision}
+              onChange={(e) => setObservacionesRevision(e.target.value)}
+              disabled={estadoRevision !== "borrador" || revisando}
+              placeholder="Indica qué modificar, intensidad recomendada, seguridad, recuperación..."
+              className="mt-1 w-full rounded-lg border border-slate-400/40 bg-white p-2 text-sm text-slate-900 disabled:opacity-60 dark:bg-slate-900 dark:text-slate-100" />
+          </label>
+          {estadoRevision === "borrador" && (
+            <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
+              <input type="checkbox" checked={confirmacionProfesional}
+                onChange={(e) => setConfirmacionProfesional(e.target.checked)} className="mt-0.5" />
+              Confirmo que revisé individualmente adecuación al perfil, técnica, intensidad, duración real,
+              seguridad, pausas y recuperación; las estimaciones no sustituyen mi criterio profesional.
+            </label>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => revisar("aprobar")}
+              disabled={consultando || guardando || revisando || version === 0 || cambiosSinGuardar ||
+                estadoRevision !== "borrador" || !confirmacionProfesional || !validacion.valido ||
+                validacion.faltantes.length > 0}
+              className="rounded-lg bg-emerald-300 px-3 py-2 text-xs font-bold text-emerald-950 disabled:opacity-40">
+              {revisando ? "Registrando..." : "Aprobar plan"}
+            </button>
+            <button type="button" onClick={() => revisar("solicitar_cambios")}
+              disabled={consultando || guardando || revisando || version === 0 || cambiosSinGuardar ||
+                estadoRevision !== "borrador" || observacionesRevision.trim().length < 10}
+              className="rounded-lg border border-amber-500 px-3 py-2 text-xs font-bold text-amber-900 disabled:opacity-40 dark:text-amber-200">
+              Solicitar cambios
+            </button>
+            <button type="button" onClick={() => revisar("rechazar")}
+              disabled={consultando || guardando || revisando || version === 0 || cambiosSinGuardar ||
+                estadoRevision !== "borrador" || observacionesRevision.trim().length < 10}
+              className="rounded-lg border border-red-500 px-3 py-2 text-xs font-bold text-red-800 disabled:opacity-40 dark:text-red-200">
+              Rechazar
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
