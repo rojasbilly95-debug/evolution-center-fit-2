@@ -39,8 +39,14 @@ function tieneDatosAplicables(ejercicio: EjercicioPropuesto, fuentes: Referencia
     : fuente.duracion_min !== null);
 }
 
-/** Elige solamente sustitutos del mismo tipo, ya filtrados por nivel,
- * equipamiento y lugar por la propuesta; nunca cambia un ejercicio por sí solo.
+function grupoNormalizado(valor: string): string {
+  return valor.toLocaleLowerCase("es").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").trim();
+}
+
+/** Ofrece opciones SOLO si el ejercicio no tiene referencias aplicables,
+ * y del mismo tipo y grupo muscular. Esto no prueba equivalencia clínica:
+ * el entrenador siempre debe revisar el cambio.
  */
 export function sugerirAlternativas(
   dia: DiaPropuesto,
@@ -50,17 +56,18 @@ export function sugerirAlternativas(
 ): EjercicioPropuesto[] {
   const actual = sesion.ejercicios[posicion];
   if (!actual) return [];
+  if (tieneDatosAplicables(actual, referencias[String(actual.id)] ?? [])) return [];
+  const grupo = grupoNormalizado(actual.grupo);
+  if (!grupo || grupo === "sin grupo clasificado") return [];
   const otros = sesion.ejercicios.filter((_, indice) => indice !== posicion);
   return dia.alternativas.filter((opcion) =>
     opcion.id !== actual.id && opcion.tipo === actual.tipo && !nombreProvisional(opcion.nombre) &&
+    grupoNormalizado(opcion.grupo) === grupo &&
     !otros.some((existente) => existente.id === opcion.id) &&
     !(opcion.tipo === "aerobico" && otros.some((existente) => existente.tipo === "aerobico")) &&
     !(opcion.tipo === "movilidad" && otros.some((existente) => existente.tipo === "movilidad")) &&
     tieneDatosAplicables(opcion, referencias[String(opcion.id)] ?? []),
   ).sort((a, b) => {
-    const grupoA = a.grupo === actual.grupo ? 0 : 1;
-    const grupoB = b.grupo === actual.grupo ? 0 : 1;
-    if (grupoA !== grupoB) return grupoA - grupoB;
     const avisosA = referencias[String(a.id)]?.[0]?.avisos.length ?? 99;
     const avisosB = referencias[String(b.id)]?.[0]?.avisos.length ?? 99;
     return avisosA - avisosB || a.id - b.id;
