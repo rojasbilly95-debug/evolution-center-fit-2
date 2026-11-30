@@ -14,6 +14,7 @@ import { proponerSemana } from "@/lib/entrenamiento/propuesta-semanal";
 import { validarBorradorPlan } from "@/lib/entrenamiento/borrador-plan";
 import { modoGuardadoBorradores } from "@/lib/entrenamiento/guardado-borradores";
 import { puedeGuardarBorradorGEFicticio } from "@/lib/entrenamiento/acceso-borradores";
+import { evaluarRevisionBorrador } from "@/lib/entrenamiento/revision-borradores";
 import { fechaHoyLima } from "@/lib/investigacion/calendario-estudio";
 
 const TABLA_ACTUAL = "ecf_borradores_personalizados";
@@ -82,6 +83,33 @@ async function autorizacion(clienteId: string) {
   return { admin, entrenadorId, perfil, tabla: modo === "actual" ? TABLA_ACTUAL : TABLA_AISLADA };
 }
 
+async function propuestaDesdeCatalogo(
+  admin: ReturnType<typeof clientePrivadoSupabase>,
+  perfil: PerfilVerificable,
+) {
+  const dias = normalizarDisponibilidad(
+    perfil.disponibilidad_semanal, perfil.lugar, perfil.frecuencia_semanal,
+  );
+  const { data: catalogo, error } = await admin
+    .from("ejercicios")
+    .select("id,nombre,nivel,lugar,equipamiento,tipo,grupo_muscular,activo", { count: "exact" })
+    .eq("activo", true).order("id", { ascending: true }).limit(200);
+  if (error || !catalogo) return null;
+  return proponerSemana({
+    objetivo: perfil.objetivo ?? "",
+    objetivo_secundario: perfil.objetivo_secundario,
+    experiencia: perfil.experiencia ?? "",
+    frecuencia_semanal: perfil.frecuencia_semanal ?? 0,
+    minutos_por_sesion: perfil.minutos_por_sesion ?? 0,
+    lugar: perfil.lugar ?? "",
+    equipamiento: perfil.equipamiento,
+    equipamiento_casa: perfil.equipamiento_casa,
+    equipamiento_gimnasio: perfil.equipamiento_gimnasio,
+    restricciones: perfil.restricciones,
+    consideraciones_entrenamiento: perfil.consideraciones_entrenamiento,
+  }, dias, catalogo);
+}
+
 export async function GET(request: Request) {
   await connection();
   const clienteId = new URL(request.url).searchParams.get("clienteId") ?? "";
@@ -89,20 +117,26 @@ export async function GET(request: Request) {
     const acceso = await autorizacion(clienteId);
     if (acceso.error) return acceso.error;
 
-    const { data, error } = await acceso.admin!
-      .from(acceso.tabla!)
-      .select("version,huella_perfil,sesiones,actualizado_en")
-      .eq("cliente_id", clienteId).eq("entrenador_id", acceso.entrenadorId!)
-      .maybeSingle();
+    const esActual = acceso.tabla === TABLA_ACTUAL;
+    const consulta = acceso.admin!.from(acceso.tabla!);
+    const { data, error } = esActual
+      ? await consulta.select("version,huella_perfil,sesiones,actualizado_en,estado,observaciones_revision,revisado_en")
+        .eq("cliente_id", clienteId).eq("entrenador_id", acceso.entrenadorId!).maybeSingle()
+      : await consulta.select("version,huella_perfil,sesiones,actualizado_en")
+        .eq("cliente_id", clienteId).eq("entrenador_id", acceso.entrenadorId!).maybeSingle();
 
     if (error) return responder({ error: "No se pudo consultar el borrador. Comprueba que la tabla de borradores esté creada." }, 503);
-    if (!data) return responder({ plan: null, version: 0, desactualizado: false });
+    if (!data) return responder({ plan: null, version: 0, desactualizado: false, revisionHabilitada: esActual, estado: "borrador" });
 
     const desactualizado = data.huella_perfil !== huellaPerfil(acceso.perfil!);
     return responder({
       plan: desactualizado ? null : { sesiones: data.sesiones, actualizado_en: data.actualizado_en },
       version: data.version,
       desactualizado,
+      revisionHabilitada: esActual,
+      estado: desactualizado ? "borrador" : ("estado" in data ? data.estado : "borrador"),
+      observacionesRevision: desactualizado ? "" : ("observaciones_revision" in data ? data.observaciones_revision : ""),
+      revisadoEn: desactualizado ? null : ("revisado_en" in data ? data.revisado_en : null),
     });
   } catch {
     return responder({ error: "No se pudo consultar el borrador guardado." }, 503);
@@ -133,29 +167,8 @@ export async function POST(request: Request) {
     const acceso = await autorizacion(clienteId);
     if (acceso.error) return acceso.error;
     const { admin, entrenadorId, perfil, tabla } = acceso;
-    const dias = normalizarDisponibilidad(
-      perfil!.disponibilidad_semanal, perfil!.lugar, perfil!.frecuencia_semanal,
-    );
-    const { data: catalogo, error: errorCatalogo } = await admin!
-      .from("ejercicios")
-      .select("id,nombre,nivel,lugar,equipamiento,tipo,grupo_muscular,activo", { count: "exact" })
-      .eq("activo", true).order("id", { ascending: true }).limit(200);
-    if (errorCatalogo || !catalogo) {
-      return responder({ error: "No se pudo verificar el catálogo." }, 503);
-    }
-    const propuesta = proponerSemana({
-      objetivo: perfil!.objetivo ?? "",
-      objetivo_secundario: perfil!.objetivo_secundario,
-      experiencia: perfil!.experiencia ?? "",
-      frecuencia_semanal: perfil!.frecuencia_semanal ?? 0,
-      minutos_por_sesion: perfil!.minutos_por_sesion ?? 0,
-      lugar: perfil!.lugar ?? "",
-      equipamiento: perfil!.equipamiento,
-      equipamiento_casa: perfil!.equipamiento_casa,
-      equipamiento_gimnasio: perfil!.equipamiento_gimnasio,
-      restricciones: perfil!.restricciones,
-      consideraciones_entrenamiento: perfil!.consideraciones_entrenamiento,
-    }, dias, catalogo);
+    const propuesta = await propuestaDesdeCatalogo(admin!, perfil!);
+    if (!propuesta) return responder({ error: "No se pudo verificar el catálogo." }, 503);
     const revision = validarBorradorPlan(propuesta, entrada.sesiones);
     if (!revision.valido) return responder({ error: revision.error }, 422);
 
@@ -170,10 +183,16 @@ export async function POST(request: Request) {
       sesiones: revision.sesiones,
       actualizado_en: new Date().toISOString(),
     };
+    // Toda modificación posterior a una decisión invalida esa revisión.
+    // La tabla antigua de pruebas no tiene estas columnas.
+    const camposActualizados = tabla === TABLA_ACTUAL
+      ? { ...campos, estado: "borrador", observaciones_revision: null,
+          revisado_en: null, revisado_por: null, confirmacion_profesional: false }
+      : campos;
 
     if (version === 0) {
       const { data, error } = await admin!.from(tabla!)
-        .insert({ ...campos, cliente_id: clienteId, entrenador_id: entrenadorId, version: 1 })
+        .insert({ ...camposActualizados, cliente_id: clienteId, entrenador_id: entrenadorId, version: 1 })
         .select("version").single();
       if (error?.code === "23505") return responder({ error: "Ya hay un borrador; actualiza para evitar sobrescribir cambios." }, 409);
       if (error || !data) return responder({ error: "No se pudo crear el borrador. Revisa la tabla y sus permisos." }, 503);
@@ -181,7 +200,7 @@ export async function POST(request: Request) {
     }
 
     const { data, error } = await admin!.from(tabla!)
-      .update({ ...campos, version: version + 1 })
+      .update({ ...camposActualizados, version: version + 1 })
       .eq("cliente_id", clienteId).eq("entrenador_id", entrenadorId)
       .eq("version", version).select("version").maybeSingle();
     if (error) return responder({ error: "No se pudo actualizar el borrador." }, 503);
@@ -190,5 +209,77 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Error al guardar borrador:", error instanceof Error ? error.name : "desconocido");
     return responder({ error: "No se pudo procesar el borrador." }, 503);
+  }
+}
+
+/** V13: el entrenador revisa la versión YA guardada, no datos editables del navegador. */
+export async function PATCH(request: Request) {
+  try {
+    const texto = await request.text();
+    if (texto.length > 3000) return responder({ error: "Solicitud demasiado grande." }, 413);
+    let entrada: Record<string, unknown>;
+    try {
+      const cuerpo: unknown = JSON.parse(texto);
+      if (!cuerpo || typeof cuerpo !== "object" || Array.isArray(cuerpo)) throw new Error("JSON inválido");
+      entrada = cuerpo as Record<string, unknown>;
+    } catch {
+      return responder({ error: "Solicitud de revisión inválida." }, 400);
+    }
+    const { clienteId, version } = entrada;
+    if (typeof clienteId !== "string" || !UUID.test(clienteId) ||
+        typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
+      return responder({ error: "Cliente o versión inválidos." }, 400);
+    }
+    const acceso = await autorizacion(clienteId);
+    if (acceso.error) return acceso.error;
+    if (acceso.tabla !== TABLA_ACTUAL) {
+      return responder({ error: "La revisión requiere el guardado V12 en el proyecto actual." }, 403);
+    }
+
+    const { admin, entrenadorId, perfil } = acceso;
+    const { data: guardado, error: errorBorrador } = await admin!.from(TABLA_ACTUAL)
+      .select("version,estado,huella_perfil,sesiones")
+      .eq("cliente_id", clienteId).eq("entrenador_id", entrenadorId!).maybeSingle();
+    if (errorBorrador) return responder({ error: "No se pudo leer el borrador para revisión." }, 503);
+    if (!guardado) return responder({ error: "Guarda primero el borrador." }, 409);
+    if (guardado.version !== version || guardado.estado !== "borrador") {
+      return responder({ error: "La versión o decisión cambió. Vuelve a cargar el borrador." }, 409);
+    }
+    if (guardado.huella_perfil !== huellaPerfil(perfil!)) {
+      return responder({ error: "El perfil cambió. Guarda de nuevo el plan antes de revisarlo." }, 409);
+    }
+
+    const propuesta = await propuestaDesdeCatalogo(admin!, perfil!);
+    if (!propuesta) return responder({ error: "No se pudo verificar el catálogo." }, 503);
+    const validacion = validarBorradorPlan(propuesta, guardado.sesiones);
+    const decision = evaluarRevisionBorrador({
+      decision: entrada.decision,
+      observaciones: entrada.observaciones,
+      confirmacionProfesional: entrada.confirmacionProfesional,
+      validacion,
+    });
+    if (!decision.valido) return responder({ error: decision.error }, 422);
+
+    const revisadoEn = new Date().toISOString();
+    const { data, error } = await admin!.from(TABLA_ACTUAL)
+      .update({
+        version: version + 1,
+        estado: decision.estado,
+        observaciones_revision: decision.observaciones || null,
+        revisado_por: entrenadorId,
+        revisado_en: revisadoEn,
+        confirmacion_profesional: decision.confirmacionProfesional,
+        actualizado_en: revisadoEn,
+      })
+      .eq("cliente_id", clienteId).eq("entrenador_id", entrenadorId!)
+      .eq("version", version).eq("estado", "borrador")
+      .eq("huella_perfil", guardado.huella_perfil)
+      .select("version,estado,revisado_en").maybeSingle();
+    if (error) return responder({ error: "No se pudo registrar la decisión." }, 503);
+    if (!data) return responder({ error: "El borrador cambió en otra sesión. Vuelve a cargarlo." }, 409);
+    return responder({ revisado: true, version: data.version, estado: data.estado, revisadoEn: data.revisado_en });
+  } catch (error) {
+    console.error("Error al revisar borrador:", error instanceof Error ? error.name : "desconocido");
+    return responder({ error: "No se pudo procesar la revisión." }, 503);
   }
 }
