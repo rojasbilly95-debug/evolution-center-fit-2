@@ -11,6 +11,7 @@ import {
 import { nombreDia } from "@/lib/entrenamiento/disponibilidad";
 import {
   completarDesdeReferencia,
+  completarSemanaDesdeReferencias,
   type ReferenciaCatalogo,
 } from "@/lib/entrenamiento/referencias-catalogo";
 
@@ -77,6 +78,13 @@ function posibles(dia: DiaPropuesto, ejercicios: EjercicioBorrador[]) {
     !(opcion.tipo === "aerobico" && ejercicios.some((actual) => actual.tipo === "aerobico")) &&
     !(opcion.tipo === "movilidad" && ejercicios.some((actual) => actual.tipo === "movilidad"))
   );
+}
+
+function ejercicioListo(ejercicio: EjercicioBorrador): boolean {
+  if (ejercicio.tipo !== "fuerza") return ejercicio.minutos !== null;
+  if (ejercicio.modo === "tiempo") return ejercicio.series !== null && ejercicio.minutos !== null;
+  return ejercicio.series !== null && ejercicio.repeticiones !== null &&
+    (ejercicio.descanso_segundos !== null || ejercicio.minutos !== null);
 }
 
 export default function PropuestaSemanalEditor({
@@ -192,8 +200,8 @@ export default function PropuestaSemanalEditor({
       setReferencias(datos.referencias);
       const total = Object.keys(datos.referencias).length;
       setMensajeReferencias(total > 0
-        ? `Hay referencias de rutinas para ${total} de ${ids.length} ejercicios consultados. Revisa su origen antes de utilizarlas.`
-        : "No encontramos referencias de rutinas publicadas para estos ejercicios. Completa los campos manualmente.");
+        ? `Datos disponibles para ${total} de ${ids.length} ejercicios. Puedes completarlos con un clic.`
+        : "No hay datos para estos ejercicios. Puedes completarlos a mano.");
     } catch (error) {
       setMensajeReferencias(error instanceof Error ? error.message : "No se pudieron consultar las referencias.");
     } finally {
@@ -202,10 +210,28 @@ export default function PropuestaSemanalEditor({
   }
 
   function tomarReferencia(dia: number, posicion: number, referencia: ReferenciaCatalogo) {
+    const sesion = sesiones.find((item) => item.dia === dia);
+    if (!sesion) return;
+    const candidato = sesion.ejercicios.map((ejercicio, indice) => indice === posicion
+      ? completarDesdeReferencia(ejercicio, referencia) : ejercicio);
+    if (resumenTiempoSesion({ ...sesion, ejercicios: candidato }, propuesta.minutos_maximos).excede) {
+      setMensajeReferencias("Esa referencia supera el tiempo máximo del día. Revisa los minutos.");
+      return;
+    }
     modificar(dia, (ejercicios) => ejercicios.map((ejercicio, indice) => indice === posicion
       ? completarDesdeReferencia(ejercicio, referencia) : ejercicio));
-    setMensajeReferencias(`Se completaron únicamente campos vacíos con datos de «${referencia.rutina}». ` +
-      "El entrenador debe confirmar la dosificación y si los minutos incluyen pausas; no hay aprobación ni asignación.");
+    setMensajeReferencias("Datos añadidos. Revisa que correspondan al cliente.");
+  }
+
+  function completarDisponibles() {
+    const resultado = completarSemanaDesdeReferencias(sesiones, referencias, propuesta.minutos_maximos);
+    setSesiones(resultado.sesiones);
+    setMensaje("");
+    setMensajeReferencias(resultado.ejerciciosActualizados > 0
+      ? `${resultado.ejerciciosActualizados} ejercicios actualizados; revisa los valores antes de copiar.` +
+        (resultado.omitidosPorTiempo > 0 ? ` ${resultado.omitidosPorTiempo} sin completar por límite de tiempo.` : "")
+      : "No hay más campos para completar. Revisa los ejercicios pendientes." +
+        (resultado.omitidosPorTiempo > 0 ? ` ${resultado.omitidosPorTiempo} supera(n) el tiempo permitido.` : ""));
   }
 
   function tieneCamposParaCompletar(ejercicio: EjercicioBorrador, referencia: ReferenciaCatalogo) {
@@ -215,6 +241,9 @@ export default function PropuestaSemanalEditor({
   }
 
   const validacion = validarBorradorPlan(propuesta, sesiones);
+  const ejerciciosConReferencias = sesiones.reduce((total, sesion) => total +
+    sesion.ejercicios.filter((ejercicio) => (referencias[String(ejercicio.id)] ?? []).some((referencia) =>
+      tieneCamposParaCompletar(ejercicio, referencia))).length, 0);
 
   async function guardar() {
     if (!guardadoAisladoHabilitado || !validacion.valido || guardando) return;
@@ -275,26 +304,25 @@ export default function PropuestaSemanalEditor({
         <p className="text-xs font-bold uppercase tracking-wide text-violet-700 dark:text-violet-300">
           Propuesta semanal · Solo borrador
         </p>
-        <h4 className="mt-1 text-lg font-bold">Ejercicios y detalles de cada sesión</h4>
-        <p className="mt-2 text-sm leading-6 text-slate-700 dark:text-slate-300">
-          Selección compatible según nivel, lugar y equipamiento. El entrenador puede ajustar
-          los ejercicios y elegir si los de fuerza se registran por repeticiones o por tiempo.
-          Ningún valor de carga o intensidad se genera automáticamente.
-        </p>
-        <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-400">
-          Abre cada día para completarlo. Los minutos calculados son orientativos y no incluyen
-          calentamiento, cambios de estación ni todas las pausas; el entrenador confirma la duración real.
+        <h4 className="mt-1 text-lg font-bold">Plan de la semana</h4>
+        <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
+          Busca datos, completa los disponibles y revisa cada día.
         </p>
         <div className="mt-3 space-y-2 rounded-lg border border-violet-300/40 p-3 dark:border-violet-300/20">
-          <button type="button" onClick={buscarReferencias} disabled={consultandoReferencias}
-            className="rounded-lg border border-violet-400 px-3 py-2 text-xs font-semibold text-violet-800 disabled:opacity-50 dark:text-violet-200">
-            {consultandoReferencias ? "Consultando catálogo…" : "Buscar series, repeticiones y tiempos en la BD"}
-          </button>
-          <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
-            Consulta solo rutinas publicadas. Sus valores son ejemplos históricos, no indicaciones para este cliente.
-            Si tienen otro objetivo, nivel o frecuencia, lo señalaremos. Ningún campo se rellenará sin que lo elijas.
-          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={buscarReferencias} disabled={consultandoReferencias}
+              className="rounded-lg border border-violet-400 px-3 py-2 text-sm font-semibold text-violet-800 disabled:opacity-50 dark:text-violet-200">
+              {consultandoReferencias ? "Buscando…" : "1. Buscar datos del catálogo"}
+            </button>
+            <button type="button" onClick={completarDisponibles} disabled={ejerciciosConReferencias === 0}
+              className="rounded-lg bg-violet-300 px-3 py-2 text-sm font-bold text-violet-950 disabled:cursor-not-allowed disabled:opacity-40">
+              2. Completar disponibles ({ejerciciosConReferencias})
+            </button>
+          </div>
           {mensajeReferencias && <p role="status" className="text-xs font-medium text-amber-800 dark:text-amber-200">{mensajeReferencias}</p>}
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Son referencias de otras rutinas. No se asignan ni se guardan en producción.
+          </p>
         </div>
       </div>
 
@@ -326,8 +354,8 @@ export default function PropuestaSemanalEditor({
                 </span>
               </div>
               <p className={`mt-1 text-xs ${tiempo.excede ? "text-red-600 dark:text-red-300" : "text-slate-600 dark:text-slate-400"}`}>
-                {dia.ejercicios.length} ejercicios · {tiempo.minutos} de {propuesta.minutos_maximos} min contabilizados
-                {tiempo.sinTiempo > 0 ? ` · ${tiempo.sinTiempo} sin tiempo completo` : " · tiempo sujeto a revisión"}
+                {dia.ejercicios.length} ejercicios · {tiempo.minutos} / {propuesta.minutos_maximos} min
+                {tiempo.sinTiempo > 0 ? ` · ${tiempo.sinTiempo} pendientes` : " · revisar duración"}
               </p>
             </summary>
             <div className="mt-3 space-y-4">
@@ -354,16 +382,24 @@ export default function PropuestaSemanalEditor({
                       Quitar
                     </button>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{ejercicio.tipo} · {ejercicio.grupo}</p>
-                  {/\bvariante\s+\d+\b/i.test(ejercicio.nombre) && (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">
-                      Nombre provisional del catálogo. Revisa la variante antes de prescribirla.
-                    </p>
-                  )}
-                  {(referencias[String(ejercicio.id)]?.length ?? 0) > 0 && (
-                    <details className="rounded-lg border border-violet-300/40 p-2 text-xs dark:border-violet-300/20">
+                  <details className="rounded-lg border border-slate-300/60 p-2 dark:border-white/10">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-cyan-400">
+                      <span>Editar datos <span aria-hidden="true">⌄</span></span>
+                      <span className={ejercicioListo(ejercicio) ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}>
+                        {ejercicioListo(ejercicio) ? "Datos cargados" : "Faltan datos"}
+                      </span>
+                    </summary>
+                    <div className="mt-3 space-y-2">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{ejercicio.tipo} · {ejercicio.grupo}</p>
+                      {/\bvariante\s+\d+\b/i.test(ejercicio.nombre) && (
+                        <p className="text-xs text-amber-700 dark:text-amber-300">
+                          Nombre provisional. Comprueba la variante del ejercicio.
+                        </p>
+                      )}
+                      {(referencias[String(ejercicio.id)]?.length ?? 0) > 0 && (
+                        <details className="rounded-lg border border-violet-300/40 p-2 text-xs dark:border-violet-300/20">
                       <summary className="cursor-pointer font-semibold text-violet-800 dark:text-violet-200">
-                        {referencias[String(ejercicio.id)].length} referencia(s) de rutinas existentes
+                        Ver {referencias[String(ejercicio.id)].length} referencia(s) del catálogo
                       </summary>
                       <div className="mt-2 space-y-3">
                         {referencias[String(ejercicio.id)].map((referencia) => (
@@ -386,14 +422,10 @@ export default function PropuestaSemanalEditor({
                             </button>
                           </div>
                         ))}
-                        <p className="text-slate-600 dark:text-slate-400">
-                          La duración registrada en una plantilla puede excluir pausas; revisa el tiempo total de esta sesión.
-                          No se importan cargas, intensidades ni indicaciones automáticamente.
-                        </p>
                       </div>
-                    </details>
-                  )}
-                  {ejercicio.tipo === "fuerza" && (
+                        </details>
+                      )}
+                      {ejercicio.tipo === "fuerza" && (
                     <label className="block text-xs">
                       ¿Cómo se registra este ejercicio?
                       <select value={ejercicio.modo} onChange={(evento) => cambiarModo(dia.dia, indice, evento.target.value as "repeticiones" | "tiempo")}
@@ -402,8 +434,8 @@ export default function PropuestaSemanalEditor({
                         <option value="tiempo">Por series y tiempo total (p. ej., isométricos)</option>
                       </select>
                     </label>
-                  )}
-                  <div className="grid grid-cols-2 gap-2">
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
                     {camposDeEjercicio(ejercicio, propuesta.minutos_maximos).map(({ llave, titulo, maximo }) => (
                       <label key={llave} className="min-w-0 text-xs">
                         {titulo}
@@ -416,14 +448,16 @@ export default function PropuestaSemanalEditor({
                           className="mt-1 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 dark:border-white/20 dark:bg-slate-800 dark:text-white" />
                       </label>
                     ))}
-                  </div>
-                  <label className="block text-xs">
+                      </div>
+                      <label className="block text-xs">
                     Indicaciones del entrenador (opcional)
                     <textarea maxLength={250} rows={2} value={ejercicio.indicaciones}
                       onChange={(evento) => campo(dia.dia, indice, "indicaciones", evento.target.value)}
                       className="mt-1 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 dark:border-white/20 dark:bg-slate-800 dark:text-white"
                       placeholder="Técnica, adaptación, pausa..." />
-                  </label>
+                      </label>
+                    </div>
+                  </details>
                 </div>
               ))}
               {dia.ejercicios.length === 0 && <p className="text-sm text-amber-700 dark:text-amber-300">Sin ejercicios seleccionados.</p>}
@@ -439,14 +473,12 @@ export default function PropuestaSemanalEditor({
 
       {validacion.valido && validacion.faltantes.length > 0 && (
         <p className="rounded-lg border border-amber-400/30 bg-amber-100 p-3 text-xs text-amber-900 dark:bg-amber-400/10 dark:text-amber-200">
-          Hay {validacion.faltantes.length} indicaciones pendientes (incluyendo tiempos no verificables).
-          Este documento sigue siendo un borrador; solo en pruebas aisladas puedes guardarlo para continuar después.
+          {validacion.faltantes.length} datos o revisiones pendientes. Abre «Editar datos» para completarlos.
         </p>
       )}
       {!validacion.valido && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{validacion.error}</p>}
       <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
-        El entrenador debe revisar la técnica, intensidad, recuperación, duración y seguridad de las sesiones.
-        El catálogo aún no clasifica por impacto o contraindicaciones específicas. Este borrador no es elegible para asignación ni afecta al estudio.
+        Revisa duración, intensidad y seguridad. Esto es un borrador: no se asigna al cliente.
       </p>
       {guardadoAisladoHabilitado ? (
         <button type="button" onClick={guardar} disabled={consultando || guardando || !validacion.valido}
@@ -455,7 +487,7 @@ export default function PropuestaSemanalEditor({
         </button>
       ) : (
         <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-white/10 dark:bg-slate-800/70 dark:text-slate-300">
-          Guardado deshabilitado en producción y en la prueba funcional actual. Usa Copiar para conservar el borrador fuera del estudio.
+          Guardado deshabilitado en esta prueba. Usa «Copiar borrador» para conservarlo.
         </p>
       )}
       {sesiones.length > 0 && (

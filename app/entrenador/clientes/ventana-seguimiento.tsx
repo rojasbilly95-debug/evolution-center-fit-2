@@ -161,6 +161,12 @@ export default function VentanaSeguimiento({
         <div className="relative flex min-h-0 flex-1">
           {/* SEGUIMIENTO ORIGINAL */}
           <div className="min-w-0 flex-1 overflow-y-auto">
+            {recomendaciones && (
+              <section aria-label="Preparar entrenamiento" className="mx-3 mt-4 rounded-2xl border border-violet-400/20 bg-[#112138] p-3 sm:mx-5 sm:p-5">
+                <h3 className="mb-4 text-lg font-bold text-white">Preparar entrenamiento</h3>
+                {recomendaciones}
+              </section>
+            )}
             <div className="[&>main>header]:hidden [&>main]:min-h-0 [&>main>div.relative>section:first-child]:hidden">
               {seguimiento}
             </div>
@@ -366,13 +372,6 @@ export default function VentanaSeguimiento({
                     {verificacion}
                   </section>
 
-                  <section>
-                    <h4 className="mb-3 font-bold text-violet-200">
-                      Recomendaciones inteligentes
-                    </h4>
-
-                    {recomendaciones}
-                  </section>
                 </div>
               )}
             </aside>
