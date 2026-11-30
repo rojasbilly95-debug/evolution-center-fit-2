@@ -9,6 +9,10 @@ import {
   type SesionBorrador,
 } from "@/lib/entrenamiento/borrador-plan";
 import { nombreDia } from "@/lib/entrenamiento/disponibilidad";
+import {
+  completarDesdeReferencia,
+  type ReferenciaCatalogo,
+} from "@/lib/entrenamiento/referencias-catalogo";
 
 type CampoNumero = "series" | "repeticiones" | "minutos" | "descanso_segundos";
 
@@ -94,6 +98,9 @@ export default function PropuestaSemanalEditor({
   const [consultando, setConsultando] = useState(guardadoAisladoHabilitado);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState("");
+  const [referencias, setReferencias] = useState<Record<string, ReferenciaCatalogo[]>>({});
+  const [consultandoReferencias, setConsultandoReferencias] = useState(false);
+  const [mensajeReferencias, setMensajeReferencias] = useState("");
 
   useEffect(() => {
     if (!guardadoAisladoHabilitado) return;
@@ -168,6 +175,45 @@ export default function PropuestaSemanalEditor({
     });
   }
 
+  async function buscarReferencias() {
+    if (consultandoReferencias) return;
+    const ids = [...new Set(sesiones.flatMap((sesion) => sesion.ejercicios.map((ejercicio) => ejercicio.id)))];
+    if (ids.length === 0) return;
+    setConsultandoReferencias(true);
+    setMensajeReferencias("");
+    try {
+      const parametros = new URLSearchParams({ clienteId, ejercicios: ids.join(",") });
+      const respuesta = await fetch(`/api/planes-personalizados/referencias?${parametros}`, { cache: "no-store" });
+      const datos = await respuesta.json();
+      if (!respuesta.ok) throw new Error(datos.error ?? "No se pudieron consultar las referencias.");
+      if (!datos.referencias || typeof datos.referencias !== "object" || Array.isArray(datos.referencias)) {
+        throw new Error("El catálogo devolvió un formato inesperado.");
+      }
+      setReferencias(datos.referencias);
+      const total = Object.keys(datos.referencias).length;
+      setMensajeReferencias(total > 0
+        ? `Hay referencias de rutinas para ${total} de ${ids.length} ejercicios consultados. Revisa su origen antes de utilizarlas.`
+        : "No encontramos referencias de rutinas publicadas para estos ejercicios. Completa los campos manualmente.");
+    } catch (error) {
+      setMensajeReferencias(error instanceof Error ? error.message : "No se pudieron consultar las referencias.");
+    } finally {
+      setConsultandoReferencias(false);
+    }
+  }
+
+  function tomarReferencia(dia: number, posicion: number, referencia: ReferenciaCatalogo) {
+    modificar(dia, (ejercicios) => ejercicios.map((ejercicio, indice) => indice === posicion
+      ? completarDesdeReferencia(ejercicio, referencia) : ejercicio));
+    setMensajeReferencias(`Se completaron únicamente campos vacíos con datos de «${referencia.rutina}». ` +
+      "El entrenador debe confirmar la dosificación y si los minutos incluyen pausas; no hay aprobación ni asignación.");
+  }
+
+  function tieneCamposParaCompletar(ejercicio: EjercicioBorrador, referencia: ReferenciaCatalogo) {
+    const resultado = completarDesdeReferencia(ejercicio, referencia);
+    return resultado.series !== ejercicio.series || resultado.repeticiones !== ejercicio.repeticiones ||
+      resultado.minutos !== ejercicio.minutos || resultado.descanso_segundos !== ejercicio.descanso_segundos;
+  }
+
   const validacion = validarBorradorPlan(propuesta, sesiones);
 
   async function guardar() {
@@ -239,6 +285,17 @@ export default function PropuestaSemanalEditor({
           Abre cada día para completarlo. Los minutos calculados son orientativos y no incluyen
           calentamiento, cambios de estación ni todas las pausas; el entrenador confirma la duración real.
         </p>
+        <div className="mt-3 space-y-2 rounded-lg border border-violet-300/40 p-3 dark:border-violet-300/20">
+          <button type="button" onClick={buscarReferencias} disabled={consultandoReferencias}
+            className="rounded-lg border border-violet-400 px-3 py-2 text-xs font-semibold text-violet-800 disabled:opacity-50 dark:text-violet-200">
+            {consultandoReferencias ? "Consultando catálogo…" : "Buscar series, repeticiones y tiempos en la BD"}
+          </button>
+          <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
+            Consulta solo rutinas publicadas. Sus valores son ejemplos históricos, no indicaciones para este cliente.
+            Si tienen otro objetivo, nivel o frecuencia, lo señalaremos. Ningún campo se rellenará sin que lo elijas.
+          </p>
+          {mensajeReferencias && <p role="status" className="text-xs font-medium text-amber-800 dark:text-amber-200">{mensajeReferencias}</p>}
+        </div>
       </div>
 
       {propuesta.estado === "revision_previa" && (
@@ -302,6 +359,39 @@ export default function PropuestaSemanalEditor({
                     <p className="text-xs text-amber-700 dark:text-amber-300">
                       Nombre provisional del catálogo. Revisa la variante antes de prescribirla.
                     </p>
+                  )}
+                  {(referencias[String(ejercicio.id)]?.length ?? 0) > 0 && (
+                    <details className="rounded-lg border border-violet-300/40 p-2 text-xs dark:border-violet-300/20">
+                      <summary className="cursor-pointer font-semibold text-violet-800 dark:text-violet-200">
+                        {referencias[String(ejercicio.id)].length} referencia(s) de rutinas existentes
+                      </summary>
+                      <div className="mt-2 space-y-3">
+                        {referencias[String(ejercicio.id)].map((referencia) => (
+                          <div key={referencia.rutina_id} className="space-y-1 rounded-lg bg-slate-100 p-2 dark:bg-slate-800">
+                            <p className="font-semibold">{referencia.rutina}</p>
+                            <p className="text-slate-600 dark:text-slate-300">
+                              Origen: {referencia.objetivo.replaceAll("_", " ")} · {referencia.nivel} · {referencia.frecuencia_semanal} días/semana
+                            </p>
+                            <p>
+                              {referencia.series ?? "—"} series · {referencia.repeticiones ?? "—"} rep. ·
+                              {` ${referencia.duracion_min ?? "—"} min de plantilla · ${referencia.descanso_seg ?? "—"} s descanso`}
+                            </p>
+                            {referencia.avisos.length > 0 && (
+                              <p className="text-amber-700 dark:text-amber-300">Atención: {referencia.avisos.join("; ")}.</p>
+                            )}
+                            <button type="button" onClick={() => tomarReferencia(dia.dia, indice, referencia)}
+                              disabled={!tieneCamposParaCompletar(ejercicio, referencia)}
+                              className="rounded-md border border-violet-400 px-2 py-1.5 font-semibold disabled:opacity-40">
+                              Completar solo campos vacíos
+                            </button>
+                          </div>
+                        ))}
+                        <p className="text-slate-600 dark:text-slate-400">
+                          La duración registrada en una plantilla puede excluir pausas; revisa el tiempo total de esta sesión.
+                          No se importan cargas, intensidades ni indicaciones automáticamente.
+                        </p>
+                      </div>
+                    </details>
                   )}
                   {ejercicio.tipo === "fuerza" && (
                     <label className="block text-xs">
