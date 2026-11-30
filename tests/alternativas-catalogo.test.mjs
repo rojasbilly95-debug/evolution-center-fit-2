@@ -38,7 +38,7 @@ test("omite nombres provisionales entre alternativas sin excluirlos si ya estaba
   assert.deepEqual(lotesReferencias([dia], sesiones)[0], [11, 12]);
 });
 
-test("sugiere únicamente sustitutos del mismo tipo con datos y sin duplicados", () => {
+test("sugiere únicamente sustitutos del mismo tipo y grupo con datos y sin duplicados", () => {
   const actual = crear(1);
   const mismoGrupo = crear(2);
   const otroGrupo = crear(3, "fuerza", "Espalda");
@@ -51,7 +51,25 @@ test("sugiere únicamente sustitutos del mismo tipo con datos y sin duplicados",
   const sesion = { dia: 1, lugar: "gimnasio", modalidad: "presencial", ejercicios: [iniciar(actual), iniciar(repetido)] };
   const datos = { 2: [referencia(2)], 3: [referencia(3)], 4: [referencia(4)], 5: [referencia(5)],
     6: [referencia(6)], 7: [{ ...referencia(7), series: null, repeticiones: null }] };
-  assert.deepEqual(sugerirAlternativas(dia, sesion, 0, datos).map((item) => item.id), [2, 3]);
+  assert.deepEqual(sugerirAlternativas(dia, sesion, 0, datos).map((item) => item.id), [2]);
+});
+
+test("si el ejercicio actual tiene referencias, no propone cambiarlo por otro", () => {
+  const actual = crear(1);
+  const alterno = crear(2);
+  const dia = { dia: 1, lugar: "gimnasio", modalidad: "presencial",
+    ejercicios: [actual], alternativas: [actual, alterno] };
+  const sesion = { dia: 1, lugar: "gimnasio", modalidad: "presencial", ejercicios: [iniciar(actual)] };
+  assert.deepEqual(sugerirAlternativas(dia, sesion, 0, { 1: [referencia(1)], 2: [referencia(2)] }), []);
+});
+
+test("no sugiere sustituciones entre grupos musculares diferentes", () => {
+  const sentadilla = crear(1, "fuerza", "Piernas");
+  const biceps = crear(2, "fuerza", "Bíceps");
+  const dia = { dia: 1, lugar: "gimnasio", modalidad: "presencial",
+    ejercicios: [sentadilla], alternativas: [sentadilla, biceps] };
+  const sesion = { dia: 1, lugar: "gimnasio", modalidad: "presencial", ejercicios: [iniciar(sentadilla)] };
+  assert.deepEqual(sugerirAlternativas(dia, sesion, 0, { 2: [referencia(2)] }), []);
 });
 
 test("sin fuentes consultadas no ofrece sustituciones especulativas", () => {

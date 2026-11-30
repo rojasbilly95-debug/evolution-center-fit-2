@@ -265,6 +265,9 @@ export default function PropuestaSemanalEditor({
   const ejerciciosConReferencias = sesiones.reduce((total, sesion) => total +
     sesion.ejercicios.filter((ejercicio) => (referencias[String(ejercicio.id)] ?? []).some((referencia) =>
       tieneCamposParaCompletar(ejercicio, referencia))).length, 0);
+  const hayDatosRegistrados = sesiones.some((sesion) => sesion.ejercicios.some((ejercicio) =>
+    ejercicio.series !== null || ejercicio.repeticiones !== null ||
+    ejercicio.minutos !== null || ejercicio.descanso_segundos !== null));
 
   async function guardar() {
     if (!guardadoAisladoHabilitado || !validacion.valido || guardando) return;
@@ -289,6 +292,10 @@ export default function PropuestaSemanalEditor({
   }
 
   async function copiar() {
+    if (referenciasConsultadas && !hayDatosRegistrados && ejerciciosConReferencias > 0) {
+      setMensaje("Todavía no se completaron los datos. Pulsa «2. Completar disponibles» antes de copiar.");
+      return;
+    }
     const lineas = [
       "BORRADOR PARA VALIDACIÓN DEL ENTRENADOR (NO ASIGNADO)",
       `Objetivo principal: ${propuesta.objetivo.replaceAll("_", " ")}`,
@@ -352,8 +359,13 @@ export default function PropuestaSemanalEditor({
           )}
           {mensajeReferencias && <p role="status" className="text-xs font-medium text-amber-800 dark:text-amber-200">{mensajeReferencias}</p>}
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            Son referencias de otras rutinas. No se asignan ni se guardan en producción.
+            Son referencias para revisión del entrenador; no se asignan automáticamente.
           </p>
+          {!guardadoAisladoHabilitado && (
+            <p className="rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-2 text-xs font-medium text-amber-800 dark:text-amber-200">
+              Los cambios son temporales: al salir se perderán. Usa «Copiar borrador» para conservarlos.
+            </p>
+          )}
         </div>
       </div>
 
@@ -417,7 +429,7 @@ export default function PropuestaSemanalEditor({
                     sugerirAlternativas(opciones, dia, indice, referencias).length > 0 && (
                       <div className="space-y-2 rounded-lg border border-cyan-400/30 bg-cyan-400/5 p-3 text-xs">
                         <p className="font-semibold text-cyan-800 dark:text-cyan-200">
-                          Alternativas del mismo tipo con datos:
+                          Otras opciones del mismo grupo con datos:
                         </p>
                         <div className="flex flex-wrap gap-2">
                           {sugerirAlternativas(opciones, dia, indice, referencias).map((alternativa) => (
@@ -432,7 +444,7 @@ export default function PropuestaSemanalEditor({
                           ))}
                         </div>
                         <p className="text-slate-600 dark:text-slate-400">
-                          El entrenador debe confirmar que el cambio mantiene el objetivo de la sesión.
+                          Son opciones para revisar, no sustituciones equivalentes garantizadas.
                         </p>
                       </div>
                     )}
