@@ -1,4 +1,4 @@
-import type { EjercicioBorrador } from "./borrador-plan.ts";
+import { resumenTiempoSesion, type EjercicioBorrador, type SesionBorrador } from "./borrador-plan.ts";
 
 /** Valores históricos de una plantilla, nunca una prescripción individual. */
 export type ReferenciaCatalogo = {
@@ -135,4 +135,45 @@ export function completarDesdeReferencia(
     // a la pausa entre intervalos del editor: no trasladarlo sin revisión.
     descanso_segundos: ejercicio.descanso_segundos,
   };
+}
+
+/** Completa datos del catálogo solo tras la acción expresa del entrenador.
+ * Conserva los valores existentes y evita superar el límite de cada sesión.
+ * No guarda, valida ni asigna el plan.
+ */
+export function completarSemanaDesdeReferencias(
+  sesiones: SesionBorrador[],
+  referencias: Record<string, ReferenciaCatalogo[]>,
+  maximoMinutos: number,
+): { sesiones: SesionBorrador[]; ejerciciosActualizados: number; omitidosPorTiempo: number } {
+  let ejerciciosActualizados = 0;
+  let omitidosPorTiempo = 0;
+  const nuevasSesiones = sesiones.map((sesion) => {
+    const ejercicios = [...sesion.ejercicios];
+    for (let indice = 0; indice < ejercicios.length; indice++) {
+      const actual = ejercicios[indice];
+      let aplicada = false;
+      let exceso = false;
+      for (const referencia of referencias[String(actual.id)] ?? []) {
+        const candidata = completarDesdeReferencia(actual, referencia);
+        if (candidata.series === actual.series && candidata.repeticiones === actual.repeticiones &&
+            candidata.minutos === actual.minutos && candidata.descanso_segundos === actual.descanso_segundos) {
+          continue;
+        }
+        const siguiente = [...ejercicios];
+        siguiente[indice] = candidata;
+        if (resumenTiempoSesion({ ...sesion, ejercicios: siguiente }, maximoMinutos).excede) {
+          exceso = true;
+          continue;
+        }
+        ejercicios[indice] = candidata;
+        ejerciciosActualizados++;
+        aplicada = true;
+        break;
+      }
+      if (!aplicada && exceso) omitidosPorTiempo++;
+    }
+    return { ...sesion, ejercicios };
+  });
+  return { sesiones: nuevasSesiones, ejerciciosActualizados, omitidosPorTiempo };
 }
