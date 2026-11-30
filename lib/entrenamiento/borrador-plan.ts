@@ -4,8 +4,11 @@ import type {
 } from "./propuesta-semanal.ts";
 
 export type EjercicioBorrador = EjercicioPropuesto & {
+  /** El entrenador elige cómo documentar cada ejercicio de fuerza. */
+  modo: "repeticiones" | "tiempo";
   series: number | null;
   repeticiones: number | null;
+  /** Minutos TOTALES del ejercicio, incluidos los descansos, si se declaran. */
   minutos: number | null;
   descanso_segundos: number | null;
   indicaciones: string;
@@ -24,6 +27,46 @@ type Validacion =
 
 const esObjeto = (valor: unknown): valor is Record<string, unknown> =>
   typeof valor === "object" && valor !== null && !Array.isArray(valor);
+
+/**
+ * Un tiempo declarado por el entrenador prevalece sobre una aproximación.
+ * En fuerza por repeticiones, la estimación usa 3 s/repetición más las pausas
+ * ENTRE series, solo si todos esos datos están disponibles. No incluye
+ * calentamiento, transiciones ni otras pausas: nunca acredita seguridad.
+ */
+export function resumenTiempoSesion(
+  sesion: SesionBorrador,
+  maximoMinutos: number,
+): { minutos: number; sinTiempo: number; estimaciones: number; excede: boolean } {
+  let segundos = 0;
+  let sinTiempo = 0;
+  let estimaciones = 0;
+
+  for (const ejercicio of sesion.ejercicios) {
+    const fuerzaCalculable = ejercicio.tipo === "fuerza" && ejercicio.modo === "repeticiones" &&
+      ejercicio.series !== null && ejercicio.repeticiones !== null &&
+      ejercicio.descanso_segundos !== null &&
+      ejercicio.series > 0 && ejercicio.repeticiones > 0 && ejercicio.descanso_segundos >= 0;
+    const segundosPorSeries = fuerzaCalculable
+      ? ejercicio.series! * ejercicio.repeticiones! * 3 +
+        (ejercicio.series! - 1) * ejercicio.descanso_segundos!
+      : null;
+
+    if (ejercicio.minutos !== null && Number.isFinite(ejercicio.minutos) && ejercicio.minutos >= 0) {
+      // No aceptar que una cifra declarada esconda una estimación mayor.
+      segundos += Math.max(ejercicio.minutos * 60, segundosPorSeries ?? 0);
+      if (segundosPorSeries !== null && segundosPorSeries > ejercicio.minutos * 60) estimaciones++;
+    } else if (segundosPorSeries !== null) {
+      segundos += segundosPorSeries;
+      estimaciones++;
+    } else {
+      sinTiempo++;
+    }
+  }
+
+  const minutos = Math.ceil(segundos / 6) / 10;
+  return { minutos, sinTiempo, estimaciones, excede: minutos > maximoMinutos };
+}
 
 function enteroOpcional(valor: unknown, min: number, max: number): number | null | false {
   if (valor === null || valor === undefined || valor === "") return null;
@@ -65,7 +108,6 @@ export function validarBorradorPlan(propuesta: PropuestaSemanal, valor: unknown)
     const ejercicios: EjercicioBorrador[] = [];
     const ids = new Set<number>();
     const tipos = new Set<string>();
-    let duracionDeclarada = 0;
 
     for (const desconocido of entrada.ejercicios) {
       if (!esObjeto(desconocido) || !Number.isSafeInteger(desconocido.id) ||
@@ -89,22 +131,39 @@ export function validarBorradorPlan(propuesta: PropuestaSemanal, valor: unknown)
       const minutos = enteroOpcional(desconocido.minutos, 1, propuesta.minutos_maximos);
       const descanso_segundos = enteroOpcional(desconocido.descanso_segundos, 0, 600);
       const indicaciones = desconocido.indicaciones ?? "";
+      // Borradores V3 sin `modo` se siguen leyendo con el modo adecuado por tipo.
+      const modo = desconocido.modo ?? (catalogado.tipo === "fuerza" ? "repeticiones" : "tiempo");
 
       if ([series, repeticiones, minutos, descanso_segundos].includes(false) ||
-          typeof indicaciones !== "string" || indicaciones.length > 250) {
+          typeof indicaciones !== "string" || indicaciones.length > 250 ||
+          !["repeticiones", "tiempo"].includes(modo as string) ||
+          (catalogado.tipo !== "fuerza" && (modo !== "tiempo" || series !== null || repeticiones !== null)) ||
+          (catalogado.tipo === "fuerza" && modo === "tiempo" && repeticiones !== null)) {
         return { valido: false, error: "Revisa series, repeticiones, minutos, descansos e indicaciones." };
       }
-      duracionDeclarada += minutos === false ? 0 : minutos ?? 0;
 
-      if (catalogado.tipo === "fuerza" && (series === null || repeticiones === null)) {
+      if (catalogado.tipo === "fuerza" && modo === "repeticiones" &&
+          (series === null || repeticiones === null)) {
         faltantes.push(`Completar series y repeticiones de ${catalogado.nombre} (${dia.dia}).`);
+      }
+      if (catalogado.tipo === "fuerza" && modo === "tiempo" &&
+          (series === null || minutos === null)) {
+        faltantes.push(`Completar series y minutos totales de ${catalogado.nombre} (${dia.dia}).`);
       }
       if (catalogado.tipo !== "fuerza" && minutos === null) {
         faltantes.push(`Completar los minutos de ${catalogado.nombre} (${dia.dia}).`);
       }
+      if (catalogado.tipo === "fuerza" && modo === "repeticiones" &&
+          descanso_segundos === null && minutos === null) {
+        faltantes.push(`Indicar descanso o duración total de ${catalogado.nombre} (${dia.dia}) para estimar el tiempo.`);
+      }
+      if (/\bvariante\s+\d+\b/i.test(catalogado.nombre)) {
+        faltantes.push(`Revisar el nombre provisional de ${catalogado.nombre} (${dia.dia}) en el catálogo.`);
+      }
 
       ejercicios.push({
         ...catalogado,
+        modo: modo as "repeticiones" | "tiempo",
         series: series as number | null,
         repeticiones: repeticiones as number | null,
         minutos: minutos as number | null,
@@ -112,14 +171,15 @@ export function validarBorradorPlan(propuesta: PropuestaSemanal, valor: unknown)
         indicaciones: indicaciones.trim(),
       });
     }
-    if (duracionDeclarada > propuesta.minutos_maximos) {
-      return { valido: false, error: "La duración declarada supera el máximo de un día." };
-    }
     if (ejercicios.length === 0) {
       faltantes.push(`Faltan ejercicios para el día ${dia.dia}.`);
     }
     totalEjercicios += ejercicios.length;
-    sesiones.push({ dia: dia.dia, lugar: dia.lugar, modalidad: dia.modalidad, ejercicios });
+    const sesion: SesionBorrador = { dia: dia.dia, lugar: dia.lugar, modalidad: dia.modalidad, ejercicios };
+    if (resumenTiempoSesion(sesion, propuesta.minutos_maximos).excede) {
+      return { valido: false, error: `El tiempo registrado o estimado del día ${dia.dia} supera ${propuesta.minutos_maximos} minutos. Revisa la sesión.` };
+    }
+    sesiones.push(sesion);
   }
 
   if (totalEjercicios === 0) {

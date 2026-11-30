@@ -4,19 +4,68 @@ import { useEffect, useState } from "react";
 import type { DiaPropuesto, EjercicioPropuesto, PropuestaSemanal } from "@/lib/entrenamiento/propuesta-semanal";
 import {
   validarBorradorPlan,
+  resumenTiempoSesion,
   type EjercicioBorrador,
   type SesionBorrador,
 } from "@/lib/entrenamiento/borrador-plan";
 import { nombreDia } from "@/lib/entrenamiento/disponibilidad";
 
+type CampoNumero = "series" | "repeticiones" | "minutos" | "descanso_segundos";
+
 const iniciarEjercicio = (ejercicio: EjercicioPropuesto): EjercicioBorrador => ({
   ...ejercicio,
+  modo: ejercicio.tipo === "fuerza" ? "repeticiones" : "tiempo",
   series: null,
   repeticiones: null,
   minutos: null,
   descanso_segundos: null,
   indicaciones: "",
 });
+
+function camposDeEjercicio(ejercicio: EjercicioBorrador, maximo: number): {
+  llave: CampoNumero; titulo: string; maximo: number;
+}[] {
+  if (ejercicio.tipo === "aerobico") {
+    return [
+      { llave: "minutos", titulo: "Duración total (min, incluye pausas)", maximo },
+      { llave: "descanso_segundos", titulo: "Pausa entre intervalos (s) · opcional", maximo: 600 },
+    ];
+  }
+  if (ejercicio.tipo === "movilidad") {
+    return [{ llave: "minutos", titulo: "Duración total (min)", maximo }];
+  }
+  if (ejercicio.modo === "tiempo") {
+    return [
+      { llave: "series", titulo: "Series", maximo: 10 },
+      { llave: "minutos", titulo: "Minutos totales (incluye pausas)", maximo },
+      { llave: "descanso_segundos", titulo: "Descanso entre series (s) · opcional", maximo: 600 },
+    ];
+  }
+  return [
+    { llave: "series", titulo: "Series", maximo: 10 },
+    { llave: "repeticiones", titulo: "Repeticiones", maximo: 100 },
+    { llave: "descanso_segundos", titulo: "Descanso entre series (s)", maximo: 600 },
+    { llave: "minutos", titulo: "Minutos totales (opcional, incluye pausas)", maximo },
+  ];
+}
+
+function lineaParaCopiar(ejercicio: EjercicioBorrador): string {
+  const pendiente = (valor: number | null) => valor === null ? "pendiente" : String(valor);
+  if (ejercicio.tipo !== "fuerza") {
+    return `${ejercicio.nombre}: ${pendiente(ejercicio.minutos)} min totales de ${ejercicio.tipo}` +
+      (ejercicio.tipo === "aerobico" && ejercicio.descanso_segundos !== null
+        ? `, pausa entre intervalos ${ejercicio.descanso_segundos} s` : "") +
+      `. ${ejercicio.indicaciones}`;
+  }
+  if (ejercicio.modo === "tiempo") {
+    return `${ejercicio.nombre}: por tiempo, ${pendiente(ejercicio.series)} series, ` +
+      `${pendiente(ejercicio.minutos)} min totales (incluye pausas). ${ejercicio.indicaciones}`;
+  }
+  return `${ejercicio.nombre}: ${pendiente(ejercicio.series)} series × ${pendiente(ejercicio.repeticiones)} rep., ` +
+    `${pendiente(ejercicio.descanso_segundos)} s descanso entre series` +
+    (ejercicio.minutos === null ? "" : `, ${ejercicio.minutos} min totales declarados`) +
+    `. ${ejercicio.indicaciones}`;
+}
 
 function posibles(dia: DiaPropuesto, ejercicios: EjercicioBorrador[]) {
   return dia.alternativas.filter((opcion) =>
@@ -99,9 +148,15 @@ export default function PropuestaSemanalEditor({
     });
   }
 
-  function campo(dia: number, posicion: number, llave: keyof EjercicioBorrador, valor: string) {
+  function campo(dia: number, posicion: number, llave: CampoNumero | "indicaciones", valor: string) {
     modificar(dia, (anteriores) => anteriores.map((ejercicio, i) => i === posicion
       ? { ...ejercicio, [llave]: llave === "indicaciones" ? valor : valor === "" ? null : Number(valor) }
+      : ejercicio));
+  }
+
+  function cambiarModo(dia: number, posicion: number, modo: "repeticiones" | "tiempo") {
+    modificar(dia, (anteriores) => anteriores.map((ejercicio, i) => i === posicion && ejercicio.tipo === "fuerza"
+      ? { ...ejercicio, modo, repeticiones: null, minutos: null }
       : ejercicio));
   }
 
@@ -144,13 +199,21 @@ export default function PropuestaSemanalEditor({
       `Máximo por sesión: ${propuesta.minutos_maximos} minutos`,
     ];
     for (const dia of sesiones) {
+      const tiempo = resumenTiempoSesion(dia, propuesta.minutos_maximos);
       lineas.push(`${nombreDia(dia.dia)} · ${dia.lugar} · ${dia.modalidad}`);
+      lineas.push(`Tiempo contabilizado: ${tiempo.minutos} de ${propuesta.minutos_maximos} min (${tiempo.sinTiempo} ejercicios sin tiempo completo; ${tiempo.estimaciones} estimaciones).`);
       for (const ejercicio of dia.ejercicios) {
-        lineas.push(`- ${ejercicio.nombre}: ${ejercicio.series ?? "?"} series, ${ejercicio.repeticiones ?? "?"} rep., ${ejercicio.minutos ?? "?"} min., ${ejercicio.descanso_segundos ?? "?"} s descanso. ${ejercicio.indicaciones}`);
+        lineas.push(`- ${lineaParaCopiar(ejercicio)}`);
+        if (/\bvariante\s+\d+\b/i.test(ejercicio.nombre)) {
+          lineas.push("  Revisar el nombre provisional de este ejercicio en el catálogo.");
+        }
       }
     }
+    lineas.push("El tiempo por repeticiones es orientativo (3 s/rep. más descansos entre series); no incluye calentamiento ni transiciones.");
+    lineas.push("El catálogo no determina impacto ni contraindicaciones específicas. El entrenador debe revisar cada actividad.");
     lineas.push("Requiere valoración de intensidad, recuperación y aprobación profesional.");
     if (validacion.valido) lineas.push(...validacion.faltantes.map((f) => `Pendiente: ${f}`));
+    else lineas.push(`NO VALIDADO: ${validacion.error}`);
     lineas.push(...propuesta.advertencias.map((a) => `Advertencia: ${a}`));
     try {
       await navigator.clipboard.writeText(lineas.join("\n"));
@@ -169,7 +232,12 @@ export default function PropuestaSemanalEditor({
         <h4 className="mt-1 text-lg font-bold">Ejercicios y detalles de cada sesión</h4>
         <p className="mt-2 text-sm leading-6 text-slate-700 dark:text-slate-300">
           Selección compatible según nivel, lugar y equipamiento. El entrenador puede ajustar
-          los ejercicios y completar sus indicaciones. Ningún valor de carga o intensidad se genera automáticamente.
+          los ejercicios y elegir si los de fuerza se registran por repeticiones o por tiempo.
+          Ningún valor de carga o intensidad se genera automáticamente.
+        </p>
+        <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-slate-400">
+          Abre cada día para completarlo. Los minutos calculados son orientativos y no incluyen
+          calentamiento, cambios de estación ni todas las pausas; el entrenador confirma la duración real.
         </p>
       </div>
 
@@ -187,16 +255,24 @@ export default function PropuestaSemanalEditor({
         </div>
       )}
 
-      {sesiones.map((dia) => {
+      {sesiones.map((dia, indiceDia) => {
         const opciones = propuesta.dias.find((d) => d.dia === dia.dia)!;
+        const tiempo = resumenTiempoSesion(dia, propuesta.minutos_maximos);
         return (
-          <article key={dia.dia} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-slate-900/80">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h5 className="font-semibold">{nombreDia(dia.dia)}</h5>
-              <span className="text-xs text-slate-600 dark:text-slate-300">
-                {dia.lugar === "casa" ? "Casa" : "Gimnasio"} · {dia.modalidad === "virtual" ? "Virtual" : "Presencial"}
-              </span>
-            </div>
+          <details key={dia.dia} open={indiceDia === 0}
+            className="group min-w-0 rounded-xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-slate-900/80">
+            <summary className="cursor-pointer list-none rounded-lg focus-visible:outline-2 focus-visible:outline-cyan-400">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="font-semibold">{nombreDia(dia.dia)} <span aria-hidden="true" className="text-cyan-600 dark:text-cyan-300">⌄</span></h5>
+                <span className="text-xs text-slate-600 dark:text-slate-300">
+                  {dia.lugar === "casa" ? "Casa" : "Gimnasio"} · {dia.modalidad === "virtual" ? "Virtual" : "Presencial"}
+                </span>
+              </div>
+              <p className={`mt-1 text-xs ${tiempo.excede ? "text-red-600 dark:text-red-300" : "text-slate-600 dark:text-slate-400"}`}>
+                {dia.ejercicios.length} ejercicios · {tiempo.minutos} de {propuesta.minutos_maximos} min contabilizados
+                {tiempo.sinTiempo > 0 ? ` · ${tiempo.sinTiempo} sin tiempo completo` : " · tiempo sujeto a revisión"}
+              </p>
+            </summary>
             <div className="mt-3 space-y-4">
               {dia.ejercicios.map((ejercicio, indice) => (
                 <div key={`${dia.dia}-${indice}`} className="min-w-0 space-y-2 rounded-lg border border-slate-200 p-2 dark:border-white/10">
@@ -222,18 +298,31 @@ export default function PropuestaSemanalEditor({
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">{ejercicio.tipo} · {ejercicio.grupo}</p>
+                  {/\bvariante\s+\d+\b/i.test(ejercicio.nombre) && (
+                    <p className="text-xs text-amber-700 dark:text-amber-300">
+                      Nombre provisional del catálogo. Revisa la variante antes de prescribirla.
+                    </p>
+                  )}
+                  {ejercicio.tipo === "fuerza" && (
+                    <label className="block text-xs">
+                      ¿Cómo se registra este ejercicio?
+                      <select value={ejercicio.modo} onChange={(evento) => cambiarModo(dia.dia, indice, evento.target.value as "repeticiones" | "tiempo")}
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm dark:border-white/20 dark:bg-slate-800 dark:text-white">
+                        <option value="repeticiones">Por series y repeticiones</option>
+                        <option value="tiempo">Por series y tiempo total (p. ej., isométricos)</option>
+                      </select>
+                    </label>
+                  )}
                   <div className="grid grid-cols-2 gap-2">
-                    {([
-                      ["series", "Series", 10],
-                      ["repeticiones", "Repeticiones", 100],
-                      ["minutos", "Minutos", propuesta.minutos_maximos],
-                      ["descanso_segundos", "Descanso (s)", 600],
-                    ] as const).map(([llave, titulo, maximo]) => (
-                      <label key={llave} className="text-xs">
+                    {camposDeEjercicio(ejercicio, propuesta.minutos_maximos).map(({ llave, titulo, maximo }) => (
+                      <label key={llave} className="min-w-0 text-xs">
                         {titulo}
-                        <input type="number" inputMode="numeric" min={llave === "descanso_segundos" ? 0 : 1} max={maximo}
-                          value={ejercicio[llave] ?? ""} placeholder="—"
-                          onChange={(evento) => campo(dia.dia, indice, llave, evento.target.value)}
+                        <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={5}
+                          value={ejercicio[llave] ?? ""} placeholder="Pendiente"
+                          onChange={(evento) => {
+                            if (/^\d*$/.test(evento.target.value)) campo(dia.dia, indice, llave, evento.target.value);
+                          }}
+                          aria-invalid={ejercicio[llave] !== null && (ejercicio[llave]! > maximo || ejercicio[llave]! < (llave === "descanso_segundos" ? 0 : 1))}
                           className="mt-1 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 dark:border-white/20 dark:bg-slate-800 dark:text-white" />
                       </label>
                     ))}
@@ -254,19 +343,20 @@ export default function PropuestaSemanalEditor({
               className="mt-3 rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-800 disabled:opacity-40 dark:text-cyan-300">
               + Agregar ejercicio compatible
             </button>
-          </article>
+          </details>
         );
       })}
 
       {validacion.valido && validacion.faltantes.length > 0 && (
         <p className="rounded-lg border border-amber-400/30 bg-amber-100 p-3 text-xs text-amber-900 dark:bg-amber-400/10 dark:text-amber-200">
-          Faltan {validacion.faltantes.length} detalles de prescripción. Puedes guardar el borrador incompleto para continuarlo después.
+          Hay {validacion.faltantes.length} indicaciones pendientes (incluyendo tiempos no verificables).
+          Este documento sigue siendo un borrador; solo en pruebas aisladas puedes guardarlo para continuar después.
         </p>
       )}
       {!validacion.valido && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{validacion.error}</p>}
       <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
         El entrenador debe revisar la técnica, intensidad, recuperación, duración y seguridad de las sesiones.
-        Este borrador no es elegible para asignación ni afecta al estudio.
+        El catálogo aún no clasifica por impacto o contraindicaciones específicas. Este borrador no es elegible para asignación ni afecta al estudio.
       </p>
       {guardadoAisladoHabilitado ? (
         <button type="button" onClick={guardar} disabled={consultando || guardando || !validacion.valido}
