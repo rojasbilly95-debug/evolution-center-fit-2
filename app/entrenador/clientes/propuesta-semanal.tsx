@@ -115,6 +115,20 @@ export default function PropuestaSemanalEditor({
   const [consultandoReferencias, setConsultandoReferencias] = useState(false);
   const [referenciasConsultadas, setReferenciasConsultadas] = useState(false);
   const [mensajeReferencias, setMensajeReferencias] = useState("");
+  const [diaAbierto, setDiaAbierto] = useState<number | null>(propuesta.dias[0]?.dia ?? null);
+  const [ejercicioAbierto, setEjercicioAbierto] = useState<string | null>(null);
+  const [destino, setDestino] = useState<{ id: string } | null>(null);
+
+  useEffect(() => {
+    if (destino) document.getElementById(destino.id)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [destino]);
+
+  function abrirEjercicio(dia: number, indice: number) {
+    const llave = `${dia}-${indice}`;
+    setDiaAbierto(dia);
+    setEjercicioAbierto(llave);
+    setDestino({ id: `borrador-ejercicio-${llave}` });
+  }
 
   useEffect(() => {
     if (!guardadoAisladoHabilitado) return;
@@ -253,11 +267,11 @@ export default function PropuestaSemanalEditor({
   const totalReferenciasActuales = sesiones.reduce((total, sesion) => total +
     sesion.ejercicios.filter((ejercicio) => (referencias[String(ejercicio.id)]?.length ?? 0) > 0).length, 0);
   const pendientes = sesiones.flatMap((sesion) => sesion.ejercicios
-    .filter((ejercicio) => !ejercicioListo(ejercicio))
-    .map((ejercicio) => ({ dia: sesion.dia, nombre: ejercicio.nombre })));
+    .flatMap((ejercicio, indice) => !ejercicioListo(ejercicio)
+      ? [{ dia: sesion.dia, indice, nombre: ejercicio.nombre }] : []));
   const nombresProvisionales = sesiones.flatMap((sesion) => sesion.ejercicios
-    .filter((ejercicio) => nombreProvisional(ejercicio.nombre))
-    .map((ejercicio) => ({ dia: sesion.dia, nombre: ejercicio.nombre })));
+    .flatMap((ejercicio, indice) => nombreProvisional(ejercicio.nombre)
+      ? [{ dia: sesion.dia, indice, nombre: ejercicio.nombre }] : []));
   const revisarOrigen = sesiones.flatMap((sesion) => sesion.ejercicios
     .filter((ejercicio) => ejercicioListo(ejercicio) &&
       (referencias[String(ejercicio.id)]?.[0]?.avisos.length ?? 0) > 0)
@@ -268,6 +282,10 @@ export default function PropuestaSemanalEditor({
   const hayDatosRegistrados = sesiones.some((sesion) => sesion.ejercicios.some((ejercicio) =>
     ejercicio.series !== null || ejercicio.repeticiones !== null ||
     ejercicio.minutos !== null || ejercicio.descanso_segundos !== null));
+  const diasConPendientes = sesiones.map((sesion) => ({
+    dia: sesion.dia,
+    total: pendientes.filter((item) => item.dia === sesion.dia).length,
+  })).filter((item) => item.total > 0);
 
   async function guardar() {
     if (!guardadoAisladoHabilitado || !validacion.valido || guardando) return;
@@ -383,13 +401,42 @@ export default function PropuestaSemanalEditor({
         </div>
       )}
 
-      {sesiones.map((dia, indiceDia) => {
+      <section className="rounded-xl border border-cyan-500/30 bg-cyan-400/5 p-3" aria-label="Próximos pasos del plan">
+        <h5 className="text-sm font-bold">Para terminar el borrador</h5>
+        <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">
+          {pendientes.length} ejercicios por completar · {nombresProvisionales.length} nombres por revisar
+          {referenciasConsultadas ? ` · ${revisarOrigen.length} referencias con diferencias` : ""}
+        </p>
+        {diasConPendientes.length > 0 ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {diasConPendientes.map((item) => (
+              <button type="button" key={item.dia}
+                onClick={() => {
+                  const primero = pendientes.find((p) => p.dia === item.dia);
+                  if (primero) abrirEjercicio(item.dia, primero.indice);
+                }}
+                className="min-h-10 rounded-lg border border-cyan-500/50 px-3 py-2 text-xs font-semibold text-cyan-800 dark:text-cyan-200">
+                Completar {nombreDia(item.dia)} ({item.total})
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+            Datos básicos completos. Falta la revisión profesional de duración real, intensidad y seguridad.
+          </p>
+        )}
+      </section>
+
+      {sesiones.map((dia) => {
         const opciones = propuesta.dias.find((d) => d.dia === dia.dia)!;
         const tiempo = resumenTiempoSesion(dia, propuesta.minutos_maximos);
         return (
-          <details key={dia.dia} open={indiceDia === 0}
+          <details key={dia.dia} open={diaAbierto === dia.dia}
             className="group min-w-0 rounded-xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-slate-900/80">
-            <summary className="cursor-pointer list-none rounded-lg focus-visible:outline-2 focus-visible:outline-cyan-400">
+            <summary onClick={(evento) => {
+              evento.preventDefault();
+              setDiaAbierto((actual) => actual === dia.dia ? null : dia.dia);
+            }} className="cursor-pointer list-none rounded-lg focus-visible:outline-2 focus-visible:outline-cyan-400">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h5 className="font-semibold">{nombreDia(dia.dia)} <span aria-hidden="true" className="text-cyan-600 dark:text-cyan-300">⌄</span></h5>
                 <span className="text-xs text-slate-600 dark:text-slate-300">
@@ -403,7 +450,8 @@ export default function PropuestaSemanalEditor({
             </summary>
             <div className="mt-3 space-y-4">
               {dia.ejercicios.map((ejercicio, indice) => (
-                <div key={`${dia.dia}-${indice}`} className="min-w-0 space-y-2 rounded-lg border border-slate-200 p-2 dark:border-white/10">
+                <div id={`borrador-ejercicio-${dia.dia}-${indice}`} key={`${dia.dia}-${indice}`}
+                  className="min-w-0 scroll-mt-24 space-y-2 rounded-lg border border-slate-200 p-2 dark:border-white/10">
                   <div className="flex min-w-0 gap-2">
                     <label className="min-w-0 flex-1 text-xs">
                       <span className="sr-only">Ejercicio {indice + 1} del {nombreDia(dia.dia)}</span>
@@ -448,8 +496,13 @@ export default function PropuestaSemanalEditor({
                         </p>
                       </div>
                     )}
-                  <details className="rounded-lg border border-slate-300/60 p-2 dark:border-white/10">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-cyan-400">
+                  <details open={ejercicioAbierto === `${dia.dia}-${indice}`}
+                    className="rounded-lg border border-slate-300/60 p-2 dark:border-white/10">
+                    <summary onClick={(evento) => {
+                      evento.preventDefault();
+                      const llave = `${dia.dia}-${indice}`;
+                      setEjercicioAbierto((actual) => actual === llave ? null : llave);
+                    }} className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-cyan-400">
                       <span>Editar datos <span aria-hidden="true">⌄</span></span>
                       <span className={ejercicioListo(ejercicio) && !nombreProvisional(ejercicio.nombre) ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}>
                         {nombreProvisional(ejercicio.nombre) ? "Revisar nombre" : ejercicioListo(ejercicio) ? "Datos cargados" : "Faltan datos"}
@@ -546,14 +599,26 @@ export default function PropuestaSemanalEditor({
           {pendientes.length > 0 ? (
             <ul className="list-disc space-y-1 pl-5">
               {pendientes.map((item) => <li key={`${item.dia}-${item.nombre}`}>
-                {nombreDia(item.dia)}: {item.nombre}
+                <button type="button" onClick={() => abrirEjercicio(item.dia, item.indice)}
+                  className="text-left font-semibold text-cyan-700 underline underline-offset-2 dark:text-cyan-300">
+                  {nombreDia(item.dia)}: {item.nombre}
+                </button>
               </li>)}
             </ul>
           ) : <p>Los ejercicios tienen datos básicos, pero todavía necesitan validación profesional.</p>}
           {nombresProvisionales.length > 0 && (
-            <p className="font-semibold text-amber-800 dark:text-amber-200">
-              Corrige en el catálogo los nombres que contengan «variante» antes de aprobar el plan.
-            </p>
+            <div className="space-y-1 font-semibold text-amber-800 dark:text-amber-200">
+              <p>Revisar nombres provisionales antes de aprobar:</p>
+              {nombresProvisionales.map((item) => (
+                <button type="button" key={`${item.dia}-${item.indice}`}
+                  onClick={() => abrirEjercicio(item.dia, item.indice)}
+                  className="block text-left underline underline-offset-2">
+                  {nombreDia(item.dia)}: {item.nombre}
+                </button>
+              ))}
+              <p className="font-normal">Si ya figura en rutinas, el administrador debe revisar sus usos.
+                Puedes elegir otra opción compatible, pero el cambio requiere validación del entrenador.</p>
+            </div>
           )}
           {revisarOrigen.length > 0 && (
             <p>
