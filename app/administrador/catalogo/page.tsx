@@ -690,6 +690,13 @@ async function Contenido({
             >
               Ver catálogo actual
             </Link>
+
+            <Link
+              href="/administrador/catalogo/calidad"
+              className="rounded-xl border border-amber-400/40 bg-amber-400/10 px-5 py-3 text-sm font-semibold text-amber-800 dark:text-amber-200"
+            >
+              Revisar pendientes
+            </Link>
           </div>
         </section>
 
