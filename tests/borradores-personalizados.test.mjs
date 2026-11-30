@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { proponerSemana } from "../lib/entrenamiento/propuesta-semanal.ts";
-import { validarBorradorPlan } from "../lib/entrenamiento/borrador-plan.ts";
+import { validarBorradorPlan, resumenTiempoSesion } from "../lib/entrenamiento/borrador-plan.ts";
 import { esGuardadoBorradorDePruebas } from "../lib/entrenamiento/config-borradores.ts";
 
 const perfil = {
@@ -94,6 +94,77 @@ test("recibe indicaciones profesionales y distingue prescripción completa", () 
   const resultado = validarBorradorPlan(propuesta, sesion);
   assert.equal(resultado.valido, true);
   assert.equal(resultado.faltantes.length, 0);
+});
+
+test("separa cardio por minutos y fuerza por repeticiones sin inventar datos", () => {
+  const resultado = validarBorradorPlan(propuesta, borrador);
+  assert.equal(resultado.valido, true);
+  const ejercicios = resultado.sesiones.flatMap((dia) => dia.ejercicios);
+  assert.ok(ejercicios.some((e) => e.tipo === "fuerza" && e.modo === "repeticiones"));
+  assert.ok(ejercicios.some((e) => e.tipo === "aerobico" && e.modo === "tiempo"));
+  assert.ok(ejercicios.every((e) => e.series === null && e.minutos === null));
+});
+
+test("el entrenador puede registrar fuerza por tiempo sin exigir repeticiones", () => {
+  const sesion = structuredClone(borrador);
+  const fuerza = sesion[0].ejercicios.find((e) => e.id === 1);
+  fuerza.modo = "tiempo";
+  fuerza.series = 3;
+  fuerza.minutos = 4;
+  const resultado = validarBorradorPlan(propuesta, sesion);
+  assert.equal(resultado.valido, true);
+  assert.equal(resultado.sesiones[0].ejercicios.find((e) => e.id === 1).modo, "tiempo");
+  assert.equal(resultado.faltantes.some((f) => f.includes("series y repeticiones de Remo")), false);
+  assert.equal(resultado.faltantes.some((f) => f.includes("descanso o duración total de Remo")), false);
+});
+
+test("rechaza un modo de ejecución manipulado o cardio prescrito como fuerza", () => {
+  const sesion = structuredClone(borrador);
+  sesion[0].ejercicios[0].modo = "desconocido";
+  assert.equal(validarBorradorPlan(propuesta, sesion).valido, false);
+  const cardio = sesion[0].ejercicios.find((e) => e.id === 2);
+  sesion[0].ejercicios[0].modo = "repeticiones";
+  cardio.modo = "repeticiones";
+  assert.equal(validarBorradorPlan(propuesta, sesion).valido, false);
+});
+
+test("calcula tiempos declarados y estimados, y señala los ejercicios incompletos", () => {
+  const dia = {
+    dia: 1, lugar: "casa", modalidad: "virtual", ejercicios: [
+      { tipo: "fuerza", modo: "repeticiones", series: 3, repeticiones: 10, minutos: null, descanso_segundos: 60 },
+      { tipo: "aerobico", modo: "tiempo", series: null, repeticiones: null, minutos: 12, descanso_segundos: null },
+      { tipo: "fuerza", modo: "repeticiones", series: 2, repeticiones: 8, minutos: null, descanso_segundos: null },
+    ],
+  };
+  const resumen = resumenTiempoSesion(dia, 60);
+  assert.equal(resumen.minutos, 15.5); // (3*10*3 + 2*60)/60 = 3.5, + 12 min.
+  assert.equal(resumen.estimaciones, 1);
+  assert.equal(resumen.sinTiempo, 1);
+  assert.equal(resumen.excede, false);
+});
+
+test("bloquea sesiones de fuerza cuyo tiempo calculado supera el máximo declarado", () => {
+  const sesion = structuredClone(borrador);
+  const fuerza = sesion[0].ejercicios.find((e) => e.id === 1);
+  fuerza.series = 10;
+  fuerza.repeticiones = 100;
+  fuerza.descanso_segundos = 600;
+  const resultado = validarBorradorPlan(propuesta, sesion);
+  assert.equal(resultado.valido, false);
+  assert.match(resultado.error, /tiempo registrado o estimado/);
+  // Declarar artificialmente 1 minuto no puede ocultar series y pausas excesivas.
+  fuerza.minutos = 1;
+  assert.equal(validarBorradorPlan(propuesta, sesion).valido, false);
+});
+
+test("un descanso faltante impide afirmar que la duración de fuerza está completa", () => {
+  const sesion = structuredClone(borrador);
+  const fuerza = sesion[0].ejercicios.find((e) => e.id === 1);
+  fuerza.series = 2;
+  fuerza.repeticiones = 10;
+  const resultado = validarBorradorPlan(propuesta, sesion);
+  assert.equal(resultado.valido, true);
+  assert.ok(resultado.faltantes.some((f) => f.includes("descanso o duración total de Remo")));
 });
 
 test("las limitaciones bloquean la selección y cualquier guardado", () => {
