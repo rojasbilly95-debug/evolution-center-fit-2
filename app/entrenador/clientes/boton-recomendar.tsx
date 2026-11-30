@@ -88,11 +88,11 @@ function IconoAnalisis() {
 export default function BotonRecomendar({
   clienteId,
   revisionHabilitada,
-  guardadoAisladoHabilitado = false,
+  guardadoHabilitado = false,
 }: {
   clienteId: string;
   revisionHabilitada: boolean;
-  guardadoAisladoHabilitado?: boolean;
+  guardadoHabilitado?: boolean;
 }) {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
@@ -298,7 +298,7 @@ export default function BotonRecomendar({
               <p className="font-semibold">
                 Prueba funcional: evaluación de solo lectura
               </p>
-              <p className="mt-1">Puedes revisar y copiar borradores. No se guardan ni se asignan en esta prueba.</p>
+              <p className="mt-1">Puedes preparar y revisar borradores. {guardadoHabilitado ? "Se pueden guardar, pero no se asignan al cliente." : "El guardado aún no está activado."}</p>
             </div>
           )}
 
@@ -307,7 +307,7 @@ export default function BotonRecomendar({
               key={clienteId}
               propuesta={resultado.propuesta_semanal}
               clienteId={clienteId}
-              guardadoAisladoHabilitado={guardadoAisladoHabilitado}
+              guardadoHabilitado={guardadoHabilitado}
             />
           )}
 

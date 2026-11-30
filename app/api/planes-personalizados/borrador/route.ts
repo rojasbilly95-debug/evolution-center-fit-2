@@ -12,10 +12,12 @@ import {
 import { normalizarDisponibilidad } from "@/lib/entrenamiento/disponibilidad";
 import { proponerSemana } from "@/lib/entrenamiento/propuesta-semanal";
 import { validarBorradorPlan } from "@/lib/entrenamiento/borrador-plan";
-import { guardadoBorradoresAisladoHabilitado } from "@/lib/entrenamiento/planes-pruebas-aisladas";
+import { modoGuardadoBorradores } from "@/lib/entrenamiento/guardado-borradores";
+import { puedeGuardarBorradorGEFicticio } from "@/lib/entrenamiento/acceso-borradores";
 import { fechaHoyLima } from "@/lib/investigacion/calendario-estudio";
 
-const TABLA = "ecf_borradores_personalizados_prueba";
+const TABLA_ACTUAL = "ecf_borradores_personalizados";
+const TABLA_AISLADA = "ecf_borradores_personalizados_prueba";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function responder(datos: object, status = 200) {
@@ -26,8 +28,9 @@ function responder(datos: object, status = 200) {
 }
 
 async function autorizacion(clienteId: string) {
-  if (!guardadoBorradoresAisladoHabilitado()) {
-    return { error: responder({ error: "El guardado solo se habilita en pruebas independientes." }, 403) };
+  const modo = modoGuardadoBorradores();
+  if (!modo) {
+    return { error: responder({ error: "El guardado todavía no está configurado para este proyecto." }, 403) };
   }
   if (!UUID.test(clienteId)) {
     return { error: responder({ error: "Cliente inválido." }, 400) };
@@ -58,10 +61,15 @@ async function autorizacion(clienteId: string) {
   if (rol.error || relacion.error || estudio.error || prueba.error || consultaPerfil.error) {
     return { error: responder({ error: "No se pudieron verificar los permisos del cliente." }, 503) };
   }
-  if (rol.data?.rol !== "entrenador" || !relacion.data ||
-      estudio.data || prueba.data?.grupo_prueba !== "GE" ||
-      fechaHoyLima() < prueba.data.fecha_inicio_prueba) {
-    return { error: responder({ error: "Solo el entrenador de un cliente GE ficticio puede guardar borradores aislados." }, 403) };
+  if (!puedeGuardarBorradorGEFicticio({
+    esEntrenador: rol.data?.rol === "entrenador",
+    esEntrenadorAsignado: Boolean(relacion.data),
+    inscritoEnEstudio: Boolean(estudio.data),
+    grupoPrueba: prueba.data?.grupo_prueba,
+    fechaInicioPrueba: prueba.data?.fecha_inicio_prueba,
+    fechaHoy: fechaHoyLima(),
+  })) {
+    return { error: responder({ error: "Solo el entrenador asignado a un cliente GE ficticio puede guardar. Los participantes del estudio oficial están protegidos." }, 403) };
   }
   if (!consultaPerfil.data) {
     return { error: responder({ error: "Perfil de prueba no encontrado." }, 404) };
@@ -71,7 +79,7 @@ async function autorizacion(clienteId: string) {
   if (verificacion.estado !== "verificado") {
     return { error: responder({ error: "El perfil requiere verificación profesional vigente." }, 409) };
   }
-  return { admin, entrenadorId, perfil };
+  return { admin, entrenadorId, perfil, tabla: modo === "actual" ? TABLA_ACTUAL : TABLA_AISLADA };
 }
 
 export async function GET(request: Request) {
@@ -82,12 +90,12 @@ export async function GET(request: Request) {
     if (acceso.error) return acceso.error;
 
     const { data, error } = await acceso.admin!
-      .from(TABLA)
+      .from(acceso.tabla!)
       .select("version,huella_perfil,sesiones,actualizado_en")
       .eq("cliente_id", clienteId).eq("entrenador_id", acceso.entrenadorId!)
       .maybeSingle();
 
-    if (error) return responder({ error: "No se pudo consultar el borrador. Comprueba la migración de la base aislada." }, 503);
+    if (error) return responder({ error: "No se pudo consultar el borrador. Comprueba que la tabla de borradores esté creada." }, 503);
     if (!data) return responder({ plan: null, version: 0, desactualizado: false });
 
     const desactualizado = data.huella_perfil !== huellaPerfil(acceso.perfil!);
@@ -97,7 +105,7 @@ export async function GET(request: Request) {
       desactualizado,
     });
   } catch {
-    return responder({ error: "No se pudo consultar el borrador en el entorno aislado." }, 503);
+    return responder({ error: "No se pudo consultar el borrador guardado." }, 503);
   }
 }
 
@@ -124,7 +132,7 @@ export async function POST(request: Request) {
 
     const acceso = await autorizacion(clienteId);
     if (acceso.error) return acceso.error;
-    const { admin, entrenadorId, perfil } = acceso;
+    const { admin, entrenadorId, perfil, tabla } = acceso;
     const dias = normalizarDisponibilidad(
       perfil!.disponibilidad_semanal, perfil!.lugar, perfil!.frecuencia_semanal,
     );
@@ -164,15 +172,15 @@ export async function POST(request: Request) {
     };
 
     if (version === 0) {
-      const { data, error } = await admin!.from(TABLA)
+      const { data, error } = await admin!.from(tabla!)
         .insert({ ...campos, cliente_id: clienteId, entrenador_id: entrenadorId, version: 1 })
         .select("version").single();
       if (error?.code === "23505") return responder({ error: "Ya hay un borrador; actualiza para evitar sobrescribir cambios." }, 409);
-      if (error || !data) return responder({ error: "No se pudo crear el borrador en la base aislada." }, 503);
+      if (error || !data) return responder({ error: "No se pudo crear el borrador. Revisa la tabla y sus permisos." }, 503);
       return responder({ guardado: true, version: data.version, faltantes: revision.faltantes });
     }
 
-    const { data, error } = await admin!.from(TABLA)
+    const { data, error } = await admin!.from(tabla!)
       .update({ ...campos, version: version + 1 })
       .eq("cliente_id", clienteId).eq("entrenador_id", entrenadorId)
       .eq("version", version).select("version").maybeSingle();
@@ -180,7 +188,7 @@ export async function POST(request: Request) {
     if (!data) return responder({ error: "El borrador cambió en otra sesión. Vuelve a cargarlo." }, 409);
     return responder({ guardado: true, version: data.version, faltantes: revision.faltantes });
   } catch (error) {
-    console.error("Error al guardar borrador aislado:", error instanceof Error ? error.name : "desconocido");
-    return responder({ error: "No se pudo procesar el borrador en el entorno de pruebas." }, 503);
+    console.error("Error al guardar borrador:", error instanceof Error ? error.name : "desconocido");
+    return responder({ error: "No se pudo procesar el borrador." }, 503);
   }
 }

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { proponerSemana } from "../lib/entrenamiento/propuesta-semanal.ts";
 import { validarBorradorPlan, resumenTiempoSesion } from "../lib/entrenamiento/borrador-plan.ts";
-import { esGuardadoBorradorDePruebas } from "../lib/entrenamiento/config-borradores.ts";
+import { esGuardadoBorradorDePruebas, esGuardadoBorradorEnProyectoActual } from "../lib/entrenamiento/config-borradores.ts";
+import { puedeGuardarBorradorGEFicticio } from "../lib/entrenamiento/acceso-borradores.ts";
 
 const perfil = {
   objetivo: "perder_grasa", experiencia: "principiante", frecuencia_semanal: 2,
@@ -198,5 +199,50 @@ test("el guardado no se habilita en Production, ni en proyectos Supabase diferen
     { url: `http://${referencia}.supabase.co/` },
   ]) {
     assert.equal(esGuardadoBorradorDePruebas({ ...config, ...cambio }), false);
+  }
+});
+
+test("el mismo proyecto solo habilita guardado con referencia exacta y bandera explícita", () => {
+  const referencia = "abcdefghijklmnopqrst";
+  const config = {
+    entorno: "production", modo: "habilitado", referencia,
+    url: `https://${referencia}.supabase.co`,
+  };
+  assert.equal(esGuardadoBorradorEnProyectoActual(config), true);
+  assert.equal(esGuardadoBorradorEnProyectoActual({ ...config, entorno: "preview" }), true);
+  for (const cambio of [
+    { entorno: "development" },
+    { modo: "deshabilitado" },
+    { modo: undefined },
+    { referencia: "ref-de-otro-proyecto" },
+    { url: "https://otro.supabase.co" },
+    { url: `http://${referencia}.supabase.co` },
+    { url: `https://${referencia}.supabase.co/?otro=1` },
+    { url: `https://${referencia}.supabase.co.ejemplo.net` },
+  ]) {
+    assert.equal(esGuardadoBorradorEnProyectoActual({ ...config, ...cambio }), false);
+  }
+});
+
+test("el guardado de borrador excluye GE del estudio, GC, terceros y pruebas antes de la fecha", () => {
+  const entrada = {
+    esEntrenador: true,
+    esEntrenadorAsignado: true,
+    inscritoEnEstudio: false,
+    grupoPrueba: "GE",
+    fechaInicioPrueba: "2026-11-27",
+    fechaHoy: "2026-11-30",
+  };
+  assert.equal(puedeGuardarBorradorGEFicticio(entrada), true);
+  for (const cambio of [
+    { esEntrenador: false },
+    { esEntrenadorAsignado: false },
+    { inscritoEnEstudio: true },
+    { grupoPrueba: "GC" },
+    { grupoPrueba: null },
+    { fechaInicioPrueba: "2026-12-01" },
+    { fechaInicioPrueba: null },
+  ]) {
+    assert.equal(puedeGuardarBorradorGEFicticio({ ...entrada, ...cambio }), false);
   }
 });

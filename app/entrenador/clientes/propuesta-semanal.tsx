@@ -96,11 +96,11 @@ function ejercicioListo(ejercicio: EjercicioBorrador): boolean {
 export default function PropuestaSemanalEditor({
   propuesta,
   clienteId,
-  guardadoAisladoHabilitado,
+  guardadoHabilitado,
 }: {
   propuesta: PropuestaSemanal;
   clienteId: string;
-  guardadoAisladoHabilitado: boolean;
+  guardadoHabilitado: boolean;
 }) {
   const [sesiones, setSesiones] = useState<SesionBorrador[]>(() => propuesta.dias.map((dia) => ({
     dia: dia.dia,
@@ -109,7 +109,7 @@ export default function PropuestaSemanalEditor({
     ejercicios: dia.ejercicios.map(iniciarEjercicio),
   })));
   const [version, setVersion] = useState(0);
-  const [consultando, setConsultando] = useState(guardadoAisladoHabilitado);
+  const [consultando, setConsultando] = useState(guardadoHabilitado);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState("");
   const [referencias, setReferencias] = useState<Record<string, ReferenciaCatalogo[]>>({});
@@ -132,7 +132,7 @@ export default function PropuestaSemanalEditor({
   }
 
   useEffect(() => {
-    if (!guardadoAisladoHabilitado) return;
+    if (!guardadoHabilitado) return;
     let activo = true;
 
     async function consultar() {
@@ -151,7 +151,7 @@ export default function PropuestaSemanalEditor({
           const validacion = validarBorradorPlan(propuesta, datos.plan.sesiones);
           if (validacion.valido) {
             setSesiones(validacion.sesiones);
-            setMensaje("Borrador recuperado del entorno de pruebas independiente.");
+            setMensaje("Borrador recuperado. Puedes continuar donde lo dejaste.");
           } else {
             setMensaje("El borrador guardado ya no coincide con el catálogo. Revísalo antes de guardar otra versión.");
           }
@@ -164,7 +164,7 @@ export default function PropuestaSemanalEditor({
     }
     void consultar();
     return () => { activo = false; };
-  }, [clienteId, guardadoAisladoHabilitado, propuesta]);
+  }, [clienteId, guardadoHabilitado, propuesta]);
 
   function modificar(dia: number, accion: (ejercicios: EjercicioBorrador[]) => EjercicioBorrador[]) {
     setSesiones((anteriores) => anteriores.map((sesion) => sesion.dia === dia
@@ -289,7 +289,7 @@ export default function PropuestaSemanalEditor({
   })).filter((item) => item.total > 0);
 
   async function guardar() {
-    if (!guardadoAisladoHabilitado || !validacion.valido || guardando) return;
+    if (!guardadoHabilitado || !validacion.valido || guardando) return;
     setGuardando(true);
     setMensaje("");
     try {
@@ -302,7 +302,7 @@ export default function PropuestaSemanalEditor({
       const datos = await respuesta.json();
       if (!respuesta.ok) throw new Error(datos.error ?? "No se pudo guardar.");
       setVersion(datos.version);
-      setMensaje(`Borrador guardado (versión ${datos.version}) en el entorno aislado. ${datos.faltantes?.length ? `Faltan ${datos.faltantes.length} detalles para completar la prescripción.` : "Listo para revisión humana; aún no asignable."}`);
+      setMensaje(`Borrador guardado (versión ${datos.version}). ${datos.faltantes?.length ? `Faltan ${datos.faltantes.length} detalles para completarlo.` : "Listo para revisión del entrenador; aún no asignado."}`);
     } catch (error) {
       setMensaje(error instanceof Error ? error.message : "No se pudo guardar el borrador.");
     } finally {
@@ -380,7 +380,7 @@ export default function PropuestaSemanalEditor({
           <p className="text-xs text-slate-600 dark:text-slate-400">
             Son referencias para revisión del entrenador; no se asignan automáticamente.
           </p>
-          {!guardadoAisladoHabilitado && (
+          {!guardadoHabilitado && (
             <p className="rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-2 text-xs font-medium text-amber-800 dark:text-amber-200">
               Los cambios son temporales: al salir se perderán. Usa «Copiar borrador» para conservarlos.
             </p>
@@ -662,10 +662,10 @@ export default function PropuestaSemanalEditor({
       <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
         Revisa duración, intensidad y seguridad. Esto es un borrador: no se asigna al cliente.
       </p>
-      {guardadoAisladoHabilitado ? (
+      {guardadoHabilitado ? (
         <button type="button" onClick={guardar} disabled={consultando || guardando || !validacion.valido}
           className="w-full rounded-xl bg-emerald-300 px-4 py-3 text-sm font-bold text-emerald-950 disabled:opacity-40 sm:w-auto">
-          {consultando ? "Consultando borrador..." : guardando ? "Guardando..." : "Guardar borrador en pruebas aisladas"}
+          {consultando ? "Recuperando borrador..." : guardando ? "Guardando..." : "Guardar borrador"}
         </button>
       ) : (
         <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-white/10 dark:bg-slate-800/70 dark:text-slate-300">
