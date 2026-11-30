@@ -42,3 +42,13 @@ test("una plantilla no equivale a prescripción ni requiere que el ejercicio est
   assert.equal(pendientes[0].sinPlantillaUtil, false);
   assert.equal(pendientes[0].vinculadoARutina, true);
 });
+
+test("detecta descripciones demostrativas aunque el nombre parezca correcto", () => {
+  const pendiente = auditarCatalogo([
+    { ...e(4, "Press de pecho en máquina"), descripcion: "Contenido demostrativo" },
+  ], [{ id: 10, estado: "publicada" }], [r(10, 4, { series: 3, repeticiones: 10 })]);
+  assert.equal(pendiente.length, 1);
+  assert.equal(pendiente[0].nombrePendiente, false);
+  assert.equal(pendiente[0].descripcionPendiente, true);
+  assert.equal(pendiente[0].sinPlantillaUtil, false);
+});

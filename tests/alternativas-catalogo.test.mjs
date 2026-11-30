@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { lotesReferencias, nombreProvisional, sugerirAlternativas } from "../lib/entrenamiento/alternativas-catalogo.ts";
+import { alternativasParaNombreProvisional, lotesReferencias, nombreProvisional, sugerirAlternativas } from "../lib/entrenamiento/alternativas-catalogo.ts";
 
 const crear = (id, tipo = "fuerza", grupo = "Piernas", nombre = `Ejercicio ${id}`) => ({
   id, tipo, grupo, nombre, equipamiento: "maquinas",
@@ -79,4 +79,22 @@ test("sin fuentes consultadas no ofrece sustituciones especulativas", () => {
     ejercicios: [actual], alternativas: [actual, otro] };
   const sesion = { dia: 1, lugar: "gimnasio", modalidad: "presencial", ejercicios: [iniciar(actual)] };
   assert.deepEqual(sugerirAlternativas(dia, sesion, 0, {}), []);
+});
+
+test("la variante provisional ofrece el nombre base exacto del mismo tipo y grupo", () => {
+  const variante = crear(11, "fuerza", "Piernas", "Sentadilla goblet con mancuerna (variante 11)");
+  const base = crear(12, "fuerza", "Piernas", "Sentadilla goblet con mancuerna");
+  const grupoDistinto = crear(13, "fuerza", "Espalda", "Sentadilla goblet con mancuerna");
+  const sesion = { dia: 4, lugar: "gimnasio", modalidad: "presencial", ejercicios: [iniciar(variante)] };
+  const dia = { ...sesion, alternativas: [variante, base, grupoDistinto] };
+  assert.deepEqual(alternativasParaNombreProvisional(dia, sesion, 0).map((item) => item.id), [12]);
+});
+
+test("no ofrece sustituciones cuando la variante no tiene base comprobable o ya está usada", () => {
+  const variante = crear(11, "fuerza", "Piernas", "Sentadilla (variante 11)");
+  const base = crear(12, "fuerza", "Piernas", "Sentadilla");
+  const dia = { dia: 4, lugar: "gimnasio", modalidad: "presencial", alternativas: [variante, base] };
+  const sesion = { ...dia, ejercicios: [iniciar(variante), iniciar(base)] };
+  assert.deepEqual(alternativasParaNombreProvisional(dia, sesion, 0), []);
+  assert.deepEqual(alternativasParaNombreProvisional(dia, { ...sesion, ejercicios: [iniciar(base)] }, 0), []);
 });

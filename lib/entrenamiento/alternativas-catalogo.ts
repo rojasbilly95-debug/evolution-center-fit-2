@@ -44,6 +44,30 @@ function grupoNormalizado(valor: string): string {
     .replace(/[\u0300-\u036f]/g, "").trim();
 }
 
+/** Para rótulos «(variante N)», busca el nombre base exacto dentro de las
+ * alternativas ya autorizadas para ese día. No asume equivalencia ni cambia
+ * automáticamente el ejercicio; el entrenador elige expresamente.
+ */
+export function alternativasParaNombreProvisional(
+  dia: DiaPropuesto,
+  sesion: SesionBorrador,
+  posicion: number,
+): EjercicioPropuesto[] {
+  const actual = sesion.ejercicios[posicion];
+  if (!actual || !nombreProvisional(actual.nombre)) return [];
+  const nombreBase = actual.nombre.replace(/\s*\(\s*variante\s+\d+\s*\)\s*$/i, "").trim();
+  if (nombreBase === actual.nombre || !nombreBase) return [];
+  const otros = sesion.ejercicios.filter((_, indice) => indice !== posicion);
+  return dia.alternativas.filter((opcion) =>
+    opcion.id !== actual.id && !nombreProvisional(opcion.nombre) &&
+    grupoNormalizado(opcion.nombre) === grupoNormalizado(nombreBase) &&
+    opcion.tipo === actual.tipo && grupoNormalizado(opcion.grupo) === grupoNormalizado(actual.grupo) &&
+    !otros.some((ejercicio) => ejercicio.id === opcion.id) &&
+    !(opcion.tipo === "aerobico" && otros.some((e) => e.tipo === "aerobico")) &&
+    !(opcion.tipo === "movilidad" && otros.some((e) => e.tipo === "movilidad")),
+  ).slice(0, 3);
+}
+
 /** Ofrece opciones SOLO si el ejercicio no tiene referencias aplicables,
  * y del mismo tipo y grupo muscular. Esto no prueba equivalencia clínica:
  * el entrenador siempre debe revisar el cambio.

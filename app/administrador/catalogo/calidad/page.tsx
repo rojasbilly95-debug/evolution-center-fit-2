@@ -74,7 +74,7 @@ export default async function CalidadCatalogo({ searchParams }: Props) {
   );
 
   const [ejercicios, rutinas, referencias] = await Promise.all([
-    obtenerCatalogo<EjercicioAuditable>(db, "ejercicios", "id,nombre,tipo,activo", "id"),
+    obtenerCatalogo<EjercicioAuditable>(db, "ejercicios", "id,nombre,descripcion,tipo,activo", "id"),
     obtenerCatalogo<RutinaAuditable>(db, "rutinas", "id,estado", "id"),
     obtenerCatalogo<ReferenciaAuditable>(db, "rutina_ejercicios",
       "rutina_id,ejercicio_id,series,repeticiones,duracion_min", "rutina_id"),
@@ -83,10 +83,10 @@ export default async function CalidadCatalogo({ searchParams }: Props) {
   const completo = ejercicios.completo && rutinas.completo && referencias.completo;
   const pendientes = !error && completo
     ? auditarCatalogo(ejercicios.datos, rutinas.datos, referencias.datos) : [];
-  const nombres = pendientes.filter((p) => p.nombrePendiente).length;
+  const nombres = pendientes.filter((p) => p.nombrePendiente || p.descripcionPendiente).length;
   const sinPlantilla = pendientes.filter((p) => p.sinPlantillaUtil).length;
   const visibles = pendientes.filter((p) => filtro === "todos" ||
-    (filtro === "nombres" ? p.nombrePendiente : p.sinPlantillaUtil));
+    (filtro === "nombres" ? (p.nombrePendiente || p.descripcionPendiente) : p.sinPlantillaUtil));
 
   return (
     <main className="min-h-screen bg-[var(--ecf-bg,#f4f8fc)] p-5 text-[var(--ecf-text,#102238)] dark:bg-[#08101e] dark:text-white sm:p-8">
@@ -98,7 +98,7 @@ export default async function CalidadCatalogo({ searchParams }: Props) {
           <p className="text-sm font-semibold text-cyan-700 dark:text-cyan-300">Solo administradores · Solo lectura</p>
           <h1 className="mt-2 text-2xl font-black sm:text-3xl">Pendientes del catálogo</h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-            Detecta nombres provisionales y ejercicios activos sin valores de plantillas publicadas.
+            Detecta nombres y descripciones de demostración, y ejercicios activos sin plantillas útiles.
           </p>
         </header>
 
@@ -112,7 +112,7 @@ export default async function CalidadCatalogo({ searchParams }: Props) {
           <>
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-4">
-                <p className="text-sm">Nombres provisionales</p>
+                <p className="text-sm">Fichas provisionales</p>
                 <p className="mt-1 text-3xl font-black">{nombres}</p>
               </div>
               <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-4">
@@ -122,7 +122,7 @@ export default async function CalidadCatalogo({ searchParams }: Props) {
             </div>
             <nav aria-label="Filtrar pendientes" className="flex flex-wrap gap-2 text-sm">
               {([
-                ["todos", "Todos"], ["nombres", "Revisar nombres"],
+                ["todos", "Todos"], ["nombres", "Revisar fichas"],
                 ["sin_plantilla", "Sin datos de plantilla"],
               ] as const).map(([valor, etiqueta]) => (
                 <Link key={valor} href={`/administrador/catalogo/calidad?filtro=${valor}`}
@@ -155,6 +155,7 @@ export default async function CalidadCatalogo({ searchParams }: Props) {
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
                     {item.nombrePendiente && <span>Nombre provisional</span>}
+                    {item.descripcionPendiente && <span>· Descripción demostrativa</span>}
                     {item.sinPlantillaUtil && <span>· Sin datos de plantilla publicada</span>}
                   </div>
                   {item.vinculadoARutina && <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">

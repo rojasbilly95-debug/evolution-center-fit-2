@@ -8,6 +8,9 @@ import { revalidatePath } from "next/cache";
 import { Suspense } from "react";
 import { createClient as crearAdmin } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { nombreProvisional } from "@/lib/entrenamiento/alternativas-catalogo";
+import { validarCorreccionRotulo } from "@/lib/entrenamiento/correccion-rotulo";
+import { correccionesCatalogoAisladasHabilitadas } from "@/lib/entrenamiento/correcciones-catalogo-aisladas";
 
 // EVOLUTION CENTER FIT 2.0 — FASE 111.15
 // Administracion segura de ejercicios.
@@ -284,6 +287,54 @@ async function editar(
   redirect(`${RUTA}?resultado=edicion_ok`);
 }
 
+// Solo en preview con Supabase independiente: corrección editorial auditada.
+// La función SQL comprueba de nuevo el rol, estado original, duplicados y sesiones.
+async function corregirRotulo(formulario: FormData) {
+  "use server";
+
+  if (!correccionesCatalogoAisladasHabilitadas()) {
+    redirect(`${RUTA}?resultado=pruebas`);
+  }
+  const acceso = await administrador();
+  if (!acceso) redirect(`${RUTA}?resultado=config`);
+
+  const id = Number(formulario.get("id"));
+  const nombreAnterior = texto(formulario.get("nombre_anterior"));
+  const descripcionAnterior = typeof formulario.get("descripcion_anterior") === "string" &&
+    formulario.get("descripcion_anterior") !== ""
+    ? String(formulario.get("descripcion_anterior")) : null;
+  const nombreNuevo = texto(formulario.get("nombre_nuevo"));
+  const descripcionNueva = texto(formulario.get("descripcion_nueva"));
+  const motivo = texto(formulario.get("motivo"));
+  if (!Number.isSafeInteger(id) || id <= 0 || !validarCorreccionRotulo({
+    nombreAnterior, descripcionAnterior, nombreNuevo, descripcionNueva, motivo,
+  })) redirect(`${RUTA}?resultado=datos_rotulo`);
+
+  const { error } = await acceso.db.rpc("ecf_admin_corregir_rotulo_ejercicio_v1", {
+    p_actor_id: acceso.actor,
+    p_ejercicio_id: id,
+    p_nombre_esperado: nombreAnterior,
+    p_descripcion_esperada: descripcionAnterior,
+    p_nombre_nuevo: nombreNuevo,
+    p_descripcion_nueva: descripcionNueva,
+    p_motivo: motivo,
+  });
+
+  if (error) {
+    console.error("Corrección de rótulo rechazada:", error.code, error.message);
+    const resultado = error.message.includes("Ya existe un ejercicio") ? "rotulo_duplicado" :
+      error.message.includes("tiene sesiones") ? "rotulo_sesiones" :
+      error.message.includes("ficha cambió") ? "rotulo_desactualizado" : "rotulo_rechazado";
+    redirect(`${RUTA}?q=${encodeURIComponent(nombreAnterior)}&resultado=${resultado}`);
+  }
+
+  revalidatePath(RUTA);
+  revalidatePath("/administrador/catalogo/calidad");
+  revalidatePath("/administrador/catalogo");
+  revalidatePath("/catalogo");
+  redirect(`${RUTA}?q=${encodeURIComponent(nombreNuevo)}&resultado=rotulo_ok`);
+}
+
 // ============================================
 // CARGA
 // ============================================
@@ -452,7 +503,7 @@ async function Contenido({
         acceso.db
           .from("rutina_ejercicios")
           .select(
-            "ejercicio_id",
+            "ejercicio_id,rutina_id",
             { count: "exact" }
           )
           .in("ejercicio_id", ids)
@@ -470,7 +521,7 @@ async function Contenido({
     : [null, null];
 
   const referenciaCompleta = (
-    r: typeof referenciasRutinas
+    r: { error: unknown; count: number | null; data: unknown[] | null } | null
   ) =>
     r === null ||
     (
@@ -493,6 +544,16 @@ async function Contenido({
     ),
   ]);
 
+  const rutinasVinculadas = [...new Set((referenciasRutinas?.data ?? [])
+    .map((referencia) => referencia.rutina_id))];
+  const nombresRutinas = rutinasVinculadas.length > 0 && referenciasCompletas
+    ? await acceso.db.from("rutinas").select("id,nombre,estado")
+      .in("id", rutinasVinculadas).limit(1000)
+    : null;
+  const mapaRutinas = new Map((nombresRutinas?.data ?? []).map((rutina) =>
+    [rutina.id, `${rutina.nombre} (${rutina.estado})`]));
+  const correccionAislada = correccionesCatalogoAisladasHabilitadas();
+
   const totalPaginas = Math.max(
     1,
     Math.ceil(
@@ -510,6 +571,27 @@ async function Contenido({
 
     edicion_ok:
       "Ejercicio actualizado y auditado.",
+
+    rotulo_ok:
+      "Nombre y descripción corregidos en la base de pruebas, con historial de auditoría.",
+
+    datos_rotulo:
+      "Escribe un nombre verificado, una descripción de 20 a 700 caracteres y un motivo de 20 a 500.",
+
+    rotulo_duplicado:
+      "Ya hay otro ejercicio con ese nombre. Revisa si puedes utilizarlo como alternativa; no se fusionan registros.",
+
+    rotulo_sesiones:
+      "Existen sesiones vinculadas. No se cambiará este rótulo histórico.",
+
+    rotulo_desactualizado:
+      "Los datos cambiaron mientras editabas. Recarga la ficha y revísala.",
+
+    rotulo_rechazado:
+      "La corrección fue rechazada o todavía falta instalar su migración en la base de pruebas.",
+
+    pruebas:
+      "Las correcciones auditadas solo se habilitan en una vista previa con una base Supabase aislada.",
 
     datos:
       "Revisa los campos y escribe un motivo de 15 a 500 caracteres.",
@@ -582,7 +664,8 @@ async function Contenido({
             Para proteger los entrenamientos,
             no se pueden editar ni desactivar
             ejercicios asociados a ninguna rutina
-            o sesión.
+            o sesión. En pruebas aisladas, los nombres provisionales
+            sin sesiones pueden corregirse con auditoría.
           </p>
 
           <Link
@@ -732,6 +815,12 @@ async function Contenido({
 
           {ejercicios.map((e) => {
             const vinculado = usados.has(e.id);
+            const relacionesEjercicio = (referenciasRutinas?.data ?? [])
+              .filter((referencia) => referencia.ejercicio_id === e.id);
+            const sesionesVinculadas = (referenciasSesiones?.data ?? [])
+              .filter((referencia) => referencia.ejercicio_id === e.id).length;
+            const rotuloProvisional = nombreProvisional(e.nombre) ||
+              /demostrativ[oa]/i.test(e.descripcion ?? "");
 
             const modificable =
               referenciasCompletas &&
@@ -786,11 +875,70 @@ async function Contenido({
 
                 {vinculado && (
                   <p className="mt-3 text-xs text-amber-800 dark:text-amber-200">
-                    Este ejercicio se utiliza
-                    en rutinas o sesiones.
-                    No se puede editar ni
-                    desactivar aquí.
+                    Este ejercicio se utiliza en rutinas o sesiones. Su edición general
+                    y desactivación permanecen bloqueadas.
                   </p>
+                )}
+
+                {vinculado && referenciasCompletas && (
+                  <details className="mt-3 rounded-xl border border-cyan-500/25 p-3 text-sm">
+                    <summary className="cursor-pointer font-semibold">Ver usos del ejercicio</summary>
+                    <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+                      {relacionesEjercicio.length} referencias en rutinas · {sesionesVinculadas} registros en sesiones
+                    </p>
+                    {relacionesEjercicio.length > 0 && (
+                      <ul className="mt-2 list-disc space-y-1 pl-4 text-xs">
+                        {relacionesEjercicio.slice(0, 12).map((relacion, indice) => (
+                          <li key={`${relacion.rutina_id}-${indice}`}>
+                            {mapaRutinas.get(relacion.rutina_id) ?? `Rutina #${relacion.rutina_id}`}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {relacionesEjercicio.length > 12 && <p className="mt-1 text-xs">Se muestran 12 usos.</p>}
+                  </details>
+                )}
+
+                {!modificable && rotuloProvisional && (
+                  <details className="mt-3 rounded-xl border border-amber-500/30 bg-amber-400/5 p-4">
+                    <summary className="cursor-pointer text-sm font-bold text-amber-800 dark:text-amber-200">
+                      Corregir nombre o descripción provisional
+                    </summary>
+                    {referenciasCompletas && sesionesVinculadas === 0 && correccionAislada ? (
+                      <form action={corregirRotulo} className="mt-4 grid gap-3 text-sm">
+                        <input type="hidden" name="id" value={e.id} />
+                        <input type="hidden" name="nombre_anterior" value={e.nombre} />
+                        <input type="hidden" name="descripcion_anterior" value={e.descripcion ?? ""} />
+                        <label className="grid gap-1">Nombre verificado
+                          <input name="nombre_nuevo" required minLength={3} maxLength={120}
+                            className="rounded-lg border border-slate-400 bg-white p-2 text-slate-900 dark:bg-[#14263b] dark:text-white"
+                            placeholder="Nombre específico, sin variante N" />
+                        </label>
+                        <label className="grid gap-1">Descripción técnica verificada
+                          <textarea name="descripcion_nueva" required minLength={20} maxLength={700} rows={3}
+                            className="rounded-lg border border-slate-400 bg-white p-2 text-slate-900 dark:bg-[#14263b] dark:text-white"
+                            placeholder="Indica la técnica real, sin texto demostrativo" />
+                        </label>
+                        <label className="grid gap-1">Justificación de la corrección
+                          <textarea name="motivo" required minLength={20} maxLength={500} rows={2}
+                            className="rounded-lg border border-slate-400 bg-white p-2 text-slate-900 dark:bg-[#14263b] dark:text-white"
+                            placeholder="Cómo se verificó el ejercicio y su origen" />
+                        </label>
+                        <p className="text-xs text-slate-600 dark:text-slate-400">
+                          Solo cambia textos. Se conserva el ID y la auditoría. No se permiten nombres duplicados.
+                        </p>
+                        <button type="submit" className="min-h-11 rounded-lg bg-amber-300 px-4 py-2 font-bold text-slate-950">
+                          Guardar corrección en pruebas
+                        </button>
+                      </form>
+                    ) : (
+                      <p className="mt-3 text-xs text-amber-800 dark:text-amber-200">
+                        {sesionesVinculadas > 0
+                          ? "Hay sesiones registradas: requiere revisar la historia antes de modificar el rótulo."
+                          : "Corrección protegida. Solo se habilita en una vista previa conectada a Supabase de pruebas independiente."}
+                      </p>
+                    )}
+                  </details>
                 )}
 
                 <div className="mt-5 grid gap-4 lg:grid-cols-2">
