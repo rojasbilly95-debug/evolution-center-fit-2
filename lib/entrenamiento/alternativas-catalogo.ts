@@ -1,0 +1,68 @@
+import type { DiaPropuesto, EjercicioPropuesto } from "./propuesta-semanal.ts";
+import type { EjercicioBorrador, SesionBorrador } from "./borrador-plan.ts";
+import type { ReferenciaCatalogo } from "./referencias-catalogo.ts";
+
+export const nombreProvisional = (nombre: string): boolean => /\bvariante\s+\d+\b/i.test(nombre);
+
+/** Consulta también alternativas compatibles, repartidas entre días y en lotes
+ * aceptados por la API. Nunca incluye ejercicios ajenos a la propuesta.
+ */
+export function lotesReferencias(
+  dias: DiaPropuesto[],
+  sesiones: SesionBorrador[],
+  limite = 80,
+): number[][] {
+  const ids: number[] = [];
+  const vistos = new Set<number>();
+  const agregar = (id: number) => {
+    if (!vistos.has(id) && ids.length < limite) {
+      vistos.add(id);
+      ids.push(id);
+    }
+  };
+  sesiones.forEach((sesion) => sesion.ejercicios.forEach((ejercicio) => agregar(ejercicio.id)));
+  const alternativas = dias.map((dia) => dia.alternativas.filter((item) => !nombreProvisional(item.nombre)));
+  const largo = Math.max(0, ...alternativas.map((opciones) => opciones.length));
+  for (let posicion = 0; posicion < largo && ids.length < limite; posicion++) {
+    alternativas.forEach((opciones) => {
+      if (opciones[posicion]) agregar(opciones[posicion].id);
+    });
+  }
+  const lotes: number[][] = [];
+  for (let inicio = 0; inicio < ids.length; inicio += 40) lotes.push(ids.slice(inicio, inicio + 40));
+  return lotes;
+}
+
+function tieneDatosAplicables(ejercicio: EjercicioPropuesto, fuentes: ReferenciaCatalogo[]): boolean {
+  return fuentes.some((fuente) => ejercicio.tipo === "fuerza"
+    ? fuente.series !== null && fuente.repeticiones !== null
+    : fuente.duracion_min !== null);
+}
+
+/** Elige solamente sustitutos del mismo tipo, ya filtrados por nivel,
+ * equipamiento y lugar por la propuesta; nunca cambia un ejercicio por sí solo.
+ */
+export function sugerirAlternativas(
+  dia: DiaPropuesto,
+  sesion: SesionBorrador,
+  posicion: number,
+  referencias: Record<string, ReferenciaCatalogo[]>,
+): EjercicioPropuesto[] {
+  const actual = sesion.ejercicios[posicion];
+  if (!actual) return [];
+  const otros = sesion.ejercicios.filter((_, indice) => indice !== posicion);
+  return dia.alternativas.filter((opcion) =>
+    opcion.id !== actual.id && opcion.tipo === actual.tipo && !nombreProvisional(opcion.nombre) &&
+    !otros.some((existente) => existente.id === opcion.id) &&
+    !(opcion.tipo === "aerobico" && otros.some((existente) => existente.tipo === "aerobico")) &&
+    !(opcion.tipo === "movilidad" && otros.some((existente) => existente.tipo === "movilidad")) &&
+    tieneDatosAplicables(opcion, referencias[String(opcion.id)] ?? []),
+  ).sort((a, b) => {
+    const grupoA = a.grupo === actual.grupo ? 0 : 1;
+    const grupoB = b.grupo === actual.grupo ? 0 : 1;
+    if (grupoA !== grupoB) return grupoA - grupoB;
+    const avisosA = referencias[String(a.id)]?.[0]?.avisos.length ?? 99;
+    const avisosB = referencias[String(b.id)]?.[0]?.avisos.length ?? 99;
+    return avisosA - avisosB || a.id - b.id;
+  }).slice(0, 3);
+}

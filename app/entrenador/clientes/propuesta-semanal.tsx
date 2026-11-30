@@ -14,6 +14,11 @@ import {
   completarSemanaDesdeReferencias,
   type ReferenciaCatalogo,
 } from "@/lib/entrenamiento/referencias-catalogo";
+import {
+  lotesReferencias,
+  nombreProvisional,
+  sugerirAlternativas,
+} from "@/lib/entrenamiento/alternativas-catalogo";
 
 type CampoNumero = "series" | "repeticiones" | "minutos" | "descanso_segundos";
 
@@ -108,6 +113,7 @@ export default function PropuestaSemanalEditor({
   const [mensaje, setMensaje] = useState("");
   const [referencias, setReferencias] = useState<Record<string, ReferenciaCatalogo[]>>({});
   const [consultandoReferencias, setConsultandoReferencias] = useState(false);
+  const [referenciasConsultadas, setReferenciasConsultadas] = useState(false);
   const [mensajeReferencias, setMensajeReferencias] = useState("");
 
   useEffect(() => {
@@ -185,23 +191,25 @@ export default function PropuestaSemanalEditor({
 
   async function buscarReferencias() {
     if (consultandoReferencias) return;
-    const ids = [...new Set(sesiones.flatMap((sesion) => sesion.ejercicios.map((ejercicio) => ejercicio.id)))];
-    if (ids.length === 0) return;
+    const lotes = lotesReferencias(propuesta.dias, sesiones);
+    if (lotes.length === 0) return;
     setConsultandoReferencias(true);
     setMensajeReferencias("");
     try {
-      const parametros = new URLSearchParams({ clienteId, ejercicios: ids.join(",") });
-      const respuesta = await fetch(`/api/planes-personalizados/referencias?${parametros}`, { cache: "no-store" });
-      const datos = await respuesta.json();
-      if (!respuesta.ok) throw new Error(datos.error ?? "No se pudieron consultar las referencias.");
-      if (!datos.referencias || typeof datos.referencias !== "object" || Array.isArray(datos.referencias)) {
-        throw new Error("El catálogo devolvió un formato inesperado.");
-      }
-      setReferencias(datos.referencias);
-      const total = Object.keys(datos.referencias).length;
-      setMensajeReferencias(total > 0
-        ? `Datos disponibles para ${total} de ${ids.length} ejercicios. Puedes completarlos con un clic.`
-        : "No hay datos para estos ejercicios. Puedes completarlos a mano.");
+      const resultados = await Promise.all(lotes.map(async (ids) => {
+        const parametros = new URLSearchParams({ clienteId, ejercicios: ids.join(",") });
+        const respuesta = await fetch(`/api/planes-personalizados/referencias?${parametros}`, { cache: "no-store" });
+        const datos = await respuesta.json();
+        if (!respuesta.ok) throw new Error(datos.error ?? "No se pudieron consultar las referencias.");
+        if (!datos.referencias || typeof datos.referencias !== "object" || Array.isArray(datos.referencias)) {
+          throw new Error("El catálogo devolvió un formato inesperado.");
+        }
+        return datos.referencias as Record<string, ReferenciaCatalogo[]>;
+      }));
+      const reunidas = Object.assign({}, ...resultados) as Record<string, ReferenciaCatalogo[]>;
+      setReferencias(reunidas);
+      setReferenciasConsultadas(true);
+      setMensajeReferencias("Búsqueda terminada. Revisa las opciones disponibles.");
     } catch (error) {
       setMensajeReferencias(error instanceof Error ? error.message : "No se pudieron consultar las referencias.");
     } finally {
@@ -241,6 +249,19 @@ export default function PropuestaSemanalEditor({
   }
 
   const validacion = validarBorradorPlan(propuesta, sesiones);
+  const totalEjercicios = sesiones.reduce((total, sesion) => total + sesion.ejercicios.length, 0);
+  const totalReferenciasActuales = sesiones.reduce((total, sesion) => total +
+    sesion.ejercicios.filter((ejercicio) => (referencias[String(ejercicio.id)]?.length ?? 0) > 0).length, 0);
+  const pendientes = sesiones.flatMap((sesion) => sesion.ejercicios
+    .filter((ejercicio) => !ejercicioListo(ejercicio))
+    .map((ejercicio) => ({ dia: sesion.dia, nombre: ejercicio.nombre })));
+  const nombresProvisionales = sesiones.flatMap((sesion) => sesion.ejercicios
+    .filter((ejercicio) => nombreProvisional(ejercicio.nombre))
+    .map((ejercicio) => ({ dia: sesion.dia, nombre: ejercicio.nombre })));
+  const revisarOrigen = sesiones.flatMap((sesion) => sesion.ejercicios
+    .filter((ejercicio) => ejercicioListo(ejercicio) &&
+      (referencias[String(ejercicio.id)]?.[0]?.avisos.length ?? 0) > 0)
+    .map((ejercicio) => ({ dia: sesion.dia, nombre: ejercicio.nombre })));
   const ejerciciosConReferencias = sesiones.reduce((total, sesion) => total +
     sesion.ejercicios.filter((ejercicio) => (referencias[String(ejercicio.id)] ?? []).some((referencia) =>
       tieneCamposParaCompletar(ejercicio, referencia))).length, 0);
@@ -279,15 +300,19 @@ export default function PropuestaSemanalEditor({
       lineas.push(`Tiempo contabilizado: ${tiempo.minutos} de ${propuesta.minutos_maximos} min (${tiempo.sinTiempo} ejercicios sin tiempo completo; ${tiempo.estimaciones} estimaciones).`);
       for (const ejercicio of dia.ejercicios) {
         lineas.push(`- ${lineaParaCopiar(ejercicio)}`);
-        if (/\bvariante\s+\d+\b/i.test(ejercicio.nombre)) {
+        if (nombreProvisional(ejercicio.nombre)) {
           lineas.push("  Revisar el nombre provisional de este ejercicio en el catálogo.");
         }
       }
     }
-    lineas.push("El tiempo por repeticiones es orientativo (3 s/rep. más descansos entre series); no incluye calentamiento ni transiciones.");
-    lineas.push("El catálogo no determina impacto ni contraindicaciones específicas. El entrenador debe revisar cada actividad.");
-    lineas.push("Requiere valoración de intensidad, recuperación y aprobación profesional.");
-    if (validacion.valido) lineas.push(...validacion.faltantes.map((f) => `Pendiente: ${f}`));
+    lineas.push("Los tiempos son orientativos y no incluyen calentamiento ni todos los cambios o pausas.");
+    lineas.push("Requiere validación del entrenador: intensidad, seguridad y recuperación.");
+    lineas.push(`Ejercicios sin datos completos (${pendientes.length}):`);
+    lineas.push(...pendientes.map((item) => `- ${nombreDia(item.dia)}: ${item.nombre}`));
+    if (revisarOrigen.length > 0) lineas.push(`Referencias con diferencias que requieren revisión: ${revisarOrigen.map((item) => item.nombre).join(", ")}.`);
+    if (validacion.valido) lineas.push(...validacion.faltantes
+      .filter((falta) => !falta.startsWith("Completar ") && !falta.startsWith("Indicar "))
+      .map((falta) => `Revisión: ${falta}`));
     else lineas.push(`NO VALIDADO: ${validacion.error}`);
     lineas.push(...propuesta.advertencias.map((a) => `Advertencia: ${a}`));
     try {
@@ -319,6 +344,12 @@ export default function PropuestaSemanalEditor({
               2. Completar disponibles ({ejerciciosConReferencias})
             </button>
           </div>
+          {referenciasConsultadas && (
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+              {totalReferenciasActuales} de {totalEjercicios} ejercicios tienen referencias ·
+              {` ${ejerciciosConReferencias} `}con campos por completar
+            </p>
+          )}
           {mensajeReferencias && <p role="status" className="text-xs font-medium text-amber-800 dark:text-amber-200">{mensajeReferencias}</p>}
           <p className="text-xs text-slate-600 dark:text-slate-400">
             Son referencias de otras rutinas. No se asignan ni se guardan en producción.
@@ -382,16 +413,39 @@ export default function PropuestaSemanalEditor({
                       Quitar
                     </button>
                   </div>
+                  {referenciasConsultadas && !ejercicioListo(ejercicio) &&
+                    sugerirAlternativas(opciones, dia, indice, referencias).length > 0 && (
+                      <div className="space-y-2 rounded-lg border border-cyan-400/30 bg-cyan-400/5 p-3 text-xs">
+                        <p className="font-semibold text-cyan-800 dark:text-cyan-200">
+                          Alternativas del mismo tipo con datos:
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {sugerirAlternativas(opciones, dia, indice, referencias).map((alternativa) => (
+                            <button type="button" key={alternativa.id}
+                              onClick={() => {
+                                cambiar(opciones, indice, alternativa.id);
+                                setMensajeReferencias("Alternativa elegida. Pulsa «Completar disponibles» para usar sus referencias.");
+                              }}
+                              className="rounded-lg border border-cyan-400/40 px-3 py-2 text-left font-medium text-cyan-800 hover:bg-cyan-400/10 dark:text-cyan-200">
+                              Usar {alternativa.nombre}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-400">
+                          El entrenador debe confirmar que el cambio mantiene el objetivo de la sesión.
+                        </p>
+                      </div>
+                    )}
                   <details className="rounded-lg border border-slate-300/60 p-2 dark:border-white/10">
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-cyan-400">
                       <span>Editar datos <span aria-hidden="true">⌄</span></span>
-                      <span className={ejercicioListo(ejercicio) ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}>
-                        {ejercicioListo(ejercicio) ? "Datos cargados" : "Faltan datos"}
+                      <span className={ejercicioListo(ejercicio) && !nombreProvisional(ejercicio.nombre) ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}>
+                        {nombreProvisional(ejercicio.nombre) ? "Revisar nombre" : ejercicioListo(ejercicio) ? "Datos cargados" : "Faltan datos"}
                       </span>
                     </summary>
                     <div className="mt-3 space-y-2">
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">{ejercicio.tipo} · {ejercicio.grupo}</p>
-                      {/\bvariante\s+\d+\b/i.test(ejercicio.nombre) && (
+                      {nombreProvisional(ejercicio.nombre) && (
                         <p className="text-xs text-amber-700 dark:text-amber-300">
                           Nombre provisional. Comprueba la variante del ejercicio.
                         </p>
@@ -471,9 +525,36 @@ export default function PropuestaSemanalEditor({
         );
       })}
 
+      <details className="rounded-xl border border-amber-400/30 bg-amber-100/60 p-3 text-sm dark:bg-amber-400/5">
+        <summary className="cursor-pointer font-semibold text-amber-900 dark:text-amber-200">
+          Revisión del borrador · {pendientes.length} ejercicios sin datos completos
+          {nombresProvisionales.length > 0 ? ` · ${nombresProvisionales.length} nombre(s) por corregir` : ""}
+        </summary>
+        <div className="mt-3 space-y-3 text-xs text-slate-700 dark:text-slate-300">
+          {pendientes.length > 0 ? (
+            <ul className="list-disc space-y-1 pl-5">
+              {pendientes.map((item) => <li key={`${item.dia}-${item.nombre}`}>
+                {nombreDia(item.dia)}: {item.nombre}
+              </li>)}
+            </ul>
+          ) : <p>Los ejercicios tienen datos básicos, pero todavía necesitan validación profesional.</p>}
+          {nombresProvisionales.length > 0 && (
+            <p className="font-semibold text-amber-800 dark:text-amber-200">
+              Corrige en el catálogo los nombres que contengan «variante» antes de aprobar el plan.
+            </p>
+          )}
+          {revisarOrigen.length > 0 && (
+            <p>
+              Hay referencias con diferencias de objetivo, nivel, lugar o frecuencia para {revisarOrigen.length} ejercicios.
+              Si se utilizaron, comprueba su adecuación antes de prescribirlos.
+            </p>
+          )}
+        </div>
+      </details>
+
       {validacion.valido && validacion.faltantes.length > 0 && (
         <p className="rounded-lg border border-amber-400/30 bg-amber-100 p-3 text-xs text-amber-900 dark:bg-amber-400/10 dark:text-amber-200">
-          {validacion.faltantes.length} datos o revisiones pendientes. Abre «Editar datos» para completarlos.
+          Faltan detalles por verificar. Abre «Revisión del borrador» para ver los ejercicios pendientes.
         </p>
       )}
       {!validacion.valido && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{validacion.error}</p>}
