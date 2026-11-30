@@ -236,7 +236,7 @@ export function PiePublico() {
         </div>
 
         <p className="text-xs text-slate-500">
-          Prototipo académico · 2026
+          © 2026 Evolution Center Fit 2.0
         </p>
       </div>
     </footer>

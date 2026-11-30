@@ -78,7 +78,7 @@ const preguntas = [
   {
     q: "¿La inteligencia artificial elige mi rutina?",
     a:
-      "La herramienta evalúa compatibilidad cuando su uso está autorizado. El entrenador revisa y aprueba el plan que se asigna.",
+      "La tecnología ayuda a encontrar opciones de entrenamiento. Un entrenador revisa y confirma el plan adecuado para ti.",
   },
   {
     q: "¿Puedo ver mis sesiones y progreso?",
@@ -86,9 +86,9 @@ const preguntas = [
       "Sí. Los clientes con cuenta pueden consultar su rutina, calendario e indicadores personales disponibles.",
   },
   {
-    q: "¿Cómo puedo obtener una cuenta?",
+    q: "¿Cómo puedo empezar?",
     a:
-      "El administrador del gimnasio gestiona las invitaciones. Después de recibir una, podrás activar tu cuenta e iniciar sesión.",
+      "Consulta con el equipo del gimnasio cómo incorporarte. Cuando tengas una cuenta, podrás iniciar sesión y ver tu entrenamiento.",
   },
 ];
 
@@ -428,9 +428,9 @@ export default function InicioPublico() {
               </h2>
 
               <p className="mt-4 max-w-2xl text-sm leading-7 text-white/90">
-                Para formar parte de la plataforma, solicita
-                tu incorporación al administrador del gimnasio.
-                Recibirás una invitación para activar tu cuenta.
+                Conoce nuestros programas y consulta al equipo del gimnasio
+                cómo empezar. Cuando tengas acceso a la plataforma, podrás
+                revisar tus entrenamientos y seguir tu progreso.
               </p>
             </div>
 

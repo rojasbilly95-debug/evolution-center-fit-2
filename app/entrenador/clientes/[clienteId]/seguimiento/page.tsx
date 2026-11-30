@@ -2,7 +2,7 @@
 export const instant = false;
 
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
@@ -18,6 +18,8 @@ import CierrePlanEstudio from "../../cierre-plan-estudio";
 type Props = {
   params: Promise<{ clienteId: string }>;
 };
+
+const UUID_CLIENTE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Plan = {
   id: number;
@@ -318,6 +320,7 @@ export default async function SeguimientoClientePage({
   await connection();
 
   const { clienteId } = await params;
+  if (!UUID_CLIENTE.test(clienteId)) notFound();
   const supabase = await createClient();
 
   // 1. AUTENTICACION
