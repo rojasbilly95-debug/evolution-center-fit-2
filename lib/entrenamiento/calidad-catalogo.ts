@@ -3,6 +3,7 @@ import { nombreProvisional } from "./alternativas-catalogo.ts";
 export type EjercicioAuditable = {
   id: number;
   nombre: string;
+  descripcion?: string | null;
   tipo: string;
   activo: boolean;
 };
@@ -20,6 +21,7 @@ export type ReferenciaAuditable = {
 export type PendienteCatalogo = {
   ejercicio: EjercicioAuditable;
   nombrePendiente: boolean;
+  descripcionPendiente: boolean;
   sinPlantillaUtil: boolean;
   vinculadoARutina: boolean;
 };
@@ -46,15 +48,18 @@ export function auditarCatalogo(
 
   return ejercicios.filter((e) => e.activo).flatMap((ejercicio) => {
     const nombrePendiente = nombreProvisional(ejercicio.nombre);
+    const descripcionPendiente = /demostrativ[oa]/i.test(ejercicio.descripcion ?? "");
     const sinPlantillaUtil = ejercicio.tipo === "fuerza"
       ? !conDuracion.has(ejercicio.id) && !conRepeticiones.has(ejercicio.id)
       : !conDuracion.has(ejercicio.id);
-    return nombrePendiente || sinPlantillaUtil ? [{
+    return nombrePendiente || descripcionPendiente || sinPlantillaUtil ? [{
       ejercicio,
       nombrePendiente,
+      descripcionPendiente,
       sinPlantillaUtil,
       vinculadoARutina: usadas.has(ejercicio.id),
     }] : [];
-  }).sort((a, b) => Number(b.nombrePendiente) - Number(a.nombrePendiente) ||
+  }).sort((a, b) => Number(b.nombrePendiente || b.descripcionPendiente) -
+    Number(a.nombrePendiente || a.descripcionPendiente) ||
     Number(b.sinPlantillaUtil) - Number(a.sinPlantillaUtil) || a.ejercicio.nombre.localeCompare(b.ejercicio.nombre, "es"));
 }

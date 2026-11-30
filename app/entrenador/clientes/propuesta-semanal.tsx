@@ -15,6 +15,7 @@ import {
   type ReferenciaCatalogo,
 } from "@/lib/entrenamiento/referencias-catalogo";
 import {
+  alternativasParaNombreProvisional,
   lotesReferencias,
   nombreProvisional,
   sugerirAlternativas,
@@ -473,6 +474,29 @@ export default function PropuestaSemanalEditor({
                       Quitar
                     </button>
                   </div>
+                  {nombreProvisional(ejercicio.nombre) &&
+                    alternativasParaNombreProvisional(opciones, dia, indice).length > 0 && (
+                      <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-xs">
+                        <p className="font-semibold text-amber-900 dark:text-amber-200">
+                          Este nombre es provisional. ¿Corresponde al ejercicio registrado sin «variante»?
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {alternativasParaNombreProvisional(opciones, dia, indice).map((alternativa) => (
+                            <button type="button" key={alternativa.id}
+                              onClick={() => {
+                                cambiar(opciones, indice, alternativa.id);
+                                setMensajeReferencias("Ejercicio cambiado. Comprueba la técnica y vuelve a completar sus datos si corresponde.");
+                              }}
+                              className="rounded-lg border border-amber-500/50 px-3 py-2 font-semibold text-amber-900 dark:text-amber-200">
+                              Elegir {alternativa.nombre}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="mt-2 text-slate-600 dark:text-slate-400">
+                          Verifica la equivalencia antes del cambio. Los datos del nuevo ejercicio no se inventan.
+                        </p>
+                      </div>
+                    )}
                   {referenciasConsultadas && !ejercicioListo(ejercicio) &&
                     sugerirAlternativas(opciones, dia, indice, referencias).length > 0 && (
                       <div className="space-y-2 rounded-lg border border-cyan-400/30 bg-cyan-400/5 p-3 text-xs">
