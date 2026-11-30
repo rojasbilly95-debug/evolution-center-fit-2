@@ -111,6 +111,11 @@ export default function PropuestaSemanalEditor({
   })));
   const [version, setVersion] = useState(0);
   const [estadoRevision, setEstadoRevision] = useState<EstadoBorrador>("borrador");
+  const [planAsignado, setPlanAsignado] = useState<{
+    id: string; versionAprobada: number; asignadoEn?: string;
+  } | null>(null);
+  const [confirmoAsignacion, setConfirmoAsignacion] = useState(false);
+  const [asignando, setAsignando] = useState(false);
   const [revisionHabilitada, setRevisionHabilitada] = useState(false);
   const [observacionesRevision, setObservacionesRevision] = useState("");
   const [revisadoEn, setRevisadoEn] = useState<string | null>(null);
@@ -154,6 +159,7 @@ export default function PropuestaSemanalEditor({
         if (!activo) return;
         if (Number.isSafeInteger(datos.version)) setVersion(datos.version);
         setRevisionHabilitada(datos.revisionHabilitada === true);
+        setPlanAsignado(datos.asignacion ?? null);
         if (datos.desactualizado) {
           setMensaje("El perfil cambió desde el borrador anterior. Guarda una nueva versión después de revisarlo.");
         } else if (datos.plan?.sesiones) {
@@ -164,7 +170,9 @@ export default function PropuestaSemanalEditor({
             setObservacionesRevision(datos.observacionesRevision ?? "");
             setRevisadoEn(datos.revisadoEn ?? null);
             setCambiosSinGuardar(false);
-            setMensaje(datos.estado === "aprobado"
+            setMensaje(datos.asignacion
+              ? "Plan personalizado asignado y vigente; el cliente ya puede verlo en «Mi rutina»."
+              : datos.estado === "aprobado"
               ? "Plan aprobado por el entrenador; aún no está asignado al cliente."
               : "Borrador recuperado. Puedes continuar donde lo dejaste.");
           } else {
@@ -182,6 +190,7 @@ export default function PropuestaSemanalEditor({
   }, [clienteId, guardadoHabilitado, propuesta]);
 
   function modificar(dia: number, accion: (ejercicios: EjercicioBorrador[]) => EjercicioBorrador[]) {
+    if (planAsignado) return;
     setSesiones((anteriores) => anteriores.map((sesion) => sesion.dia === dia
       ? { ...sesion, ejercicios: accion(sesion.ejercicios) }
       : sesion));
@@ -249,6 +258,7 @@ export default function PropuestaSemanalEditor({
   }
 
   function tomarReferencia(dia: number, posicion: number, referencia: ReferenciaCatalogo) {
+    if (planAsignado) return;
     const sesion = sesiones.find((item) => item.dia === dia);
     if (!sesion) return;
     const candidato = sesion.ejercicios.map((ejercicio, indice) => indice === posicion
@@ -263,6 +273,7 @@ export default function PropuestaSemanalEditor({
   }
 
   function completarDisponibles() {
+    if (planAsignado) return;
     const resultado = completarSemanaDesdeReferencias(sesiones, referencias, propuesta.minutos_maximos);
     setSesiones(resultado.sesiones);
     setMensaje("");
@@ -306,7 +317,7 @@ export default function PropuestaSemanalEditor({
   })).filter((item) => item.total > 0);
 
   async function guardar() {
-    if (!guardadoHabilitado || !validacion.valido || guardando) return;
+    if (!guardadoHabilitado || !validacion.valido || guardando || planAsignado) return;
     setGuardando(true);
     setMensaje("");
     try {
@@ -334,7 +345,7 @@ export default function PropuestaSemanalEditor({
 
   async function revisar(decision: DecisionBorrador) {
     if (!revisionHabilitada || !guardadoHabilitado || consultando || guardando || revisando ||
-        version === 0 || cambiosSinGuardar || estadoRevision !== "borrador") return;
+        version === 0 || cambiosSinGuardar || estadoRevision !== "borrador" || planAsignado) return;
     setRevisando(true);
     setMensaje("");
     try {
@@ -362,13 +373,39 @@ export default function PropuestaSemanalEditor({
     }
   }
 
+  async function asignar() {
+    if (!guardadoHabilitado || !revisionHabilitada || !confirmoAsignacion || planAsignado ||
+        estadoRevision !== "aprobado" || version < 1 || cambiosSinGuardar ||
+        !validacion.valido || validacion.faltantes.length || consultando ||
+        guardando || revisando || asignando) return;
+    setAsignando(true);
+    setMensaje("");
+    try {
+      const respuesta = await fetch("/api/planes-personalizados/asignar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ clienteId, version }),
+      });
+      const datos = await respuesta.json();
+      if (!respuesta.ok) throw new Error(datos.error ?? "No se pudo asignar el plan.");
+      setPlanAsignado(datos.asignacion);
+      setConfirmoAsignacion(false);
+      setMensaje("Plan personalizado asignado correctamente. El cliente ya puede consultarlo en «Mi rutina».");
+    } catch (error) {
+      setMensaje(error instanceof Error ? error.message : "No se pudo asignar el plan.");
+    } finally {
+      setAsignando(false);
+    }
+  }
+
   async function copiar() {
     if (referenciasConsultadas && !hayDatosRegistrados && ejerciciosConReferencias > 0) {
       setMensaje("Todavía no se completaron los datos. Pulsa «2. Completar disponibles» antes de copiar.");
       return;
     }
     const lineas = [
-      "BORRADOR PARA VALIDACIÓN DEL ENTRENADOR (NO ASIGNADO)",
+      planAsignado ? "COPIA DEL PLAN PERSONALIZADO ASIGNADO" : "BORRADOR PARA VALIDACIÓN DEL ENTRENADOR (NO ASIGNADO)",
       `Objetivo principal: ${propuesta.objetivo.replaceAll("_", " ")}`,
       `Máximo por sesión: ${propuesta.minutos_maximos} minutos`,
     ];
@@ -384,7 +421,7 @@ export default function PropuestaSemanalEditor({
       }
     }
     lineas.push("Los tiempos son orientativos y no incluyen calentamiento ni todos los cambios o pausas.");
-    lineas.push("Requiere validación del entrenador: intensidad, seguridad y recuperación.");
+    if (!planAsignado) lineas.push("Requiere validación del entrenador: intensidad, seguridad y recuperación.");
     lineas.push(`Ejercicios sin datos completos (${pendientes.length}):`);
     lineas.push(...pendientes.map((item) => `- ${nombreDia(item.dia)}: ${item.nombre}`));
     if (revisarOrigen.length > 0) lineas.push(`Referencias con diferencias que requieren revisión: ${revisarOrigen.map((item) => item.nombre).join(", ")}.`);
@@ -395,7 +432,7 @@ export default function PropuestaSemanalEditor({
     lineas.push(...propuesta.advertencias.map((a) => `Advertencia: ${a}`));
     try {
       await navigator.clipboard.writeText(lineas.join("\n"));
-      setMensaje("Borrador copiado. No es una aprobación ni una asignación.");
+      setMensaje(planAsignado ? "Copia del plan asignado obtenida." : "Borrador copiado. No es una aprobación ni una asignación.");
     } catch {
       setMensaje("No se pudo copiar. Puedes revisar el contenido aquí.");
     }
@@ -405,7 +442,7 @@ export default function PropuestaSemanalEditor({
     <section className="min-w-0 space-y-4 overflow-hidden rounded-2xl border border-violet-300/40 bg-violet-50 p-4 text-slate-900 dark:bg-violet-400/5 dark:text-slate-100 sm:p-5">
       <div>
         <p className="text-xs font-bold uppercase tracking-wide text-violet-700 dark:text-violet-300">
-          Propuesta semanal · Solo borrador
+          {planAsignado ? "Plan semanal · Asignado" : "Propuesta semanal · Solo borrador"}
         </p>
         <h4 className="mt-1 text-lg font-bold">Plan de la semana</h4>
         <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
@@ -417,7 +454,7 @@ export default function PropuestaSemanalEditor({
               className="rounded-lg border border-violet-400 px-3 py-2 text-sm font-semibold text-violet-800 disabled:opacity-50 dark:text-violet-200">
               {consultandoReferencias ? "Buscando…" : "1. Buscar datos del catálogo"}
             </button>
-            <button type="button" onClick={completarDisponibles} disabled={ejerciciosConReferencias === 0}
+            <button type="button" onClick={completarDisponibles} disabled={Boolean(planAsignado) || ejerciciosConReferencias === 0}
               className="rounded-lg bg-violet-300 px-3 py-2 text-sm font-bold text-violet-950 disabled:cursor-not-allowed disabled:opacity-40">
               2. Completar disponibles ({ejerciciosConReferencias})
             </button>
@@ -480,6 +517,12 @@ export default function PropuestaSemanalEditor({
         )}
       </section>
 
+      {planAsignado && (
+        <p role="status" className="rounded-xl border border-emerald-400/40 bg-emerald-400/10 p-3 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+          Plan vigente · versión aprobada {planAsignado.versionAprobada}. Esta copia quedó congelada para proteger lo que recibió el cliente.
+        </p>
+      )}
+
       {sesiones.map((dia) => {
         const opciones = propuesta.dias.find((d) => d.dia === dia.dia)!;
         const tiempo = resumenTiempoSesion(dia, propuesta.minutos_maximos);
@@ -508,7 +551,7 @@ export default function PropuestaSemanalEditor({
                   <div className="flex min-w-0 gap-2">
                     <label className="min-w-0 flex-1 text-xs">
                       <span className="sr-only">Ejercicio {indice + 1} del {nombreDia(dia.dia)}</span>
-                      <select value={ejercicio.id}
+                      <select value={ejercicio.id} disabled={Boolean(planAsignado)}
                         onChange={(evento) => cambiar(opciones, indice, Number(evento.target.value))}
                         className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-2.5 text-sm text-slate-900 dark:border-white/20 dark:bg-slate-800 dark:text-white">
                         {opciones.alternativas.filter((alternativa) => alternativa.id === ejercicio.id ||
@@ -521,7 +564,7 @@ export default function PropuestaSemanalEditor({
                           ))}
                       </select>
                     </label>
-                    <button type="button" onClick={() => modificar(dia.dia, (previos) => previos.filter((_, i) => i !== indice))}
+                    <button type="button" disabled={Boolean(planAsignado)} onClick={() => modificar(dia.dia, (previos) => previos.filter((_, i) => i !== indice))}
                       className="rounded-lg border border-slate-300 px-2 py-2 text-xs font-semibold dark:border-white/20">
                       Quitar
                     </button>
@@ -535,7 +578,7 @@ export default function PropuestaSemanalEditor({
                         <div className="mt-2 flex flex-wrap gap-2">
                           {alternativasParaNombreProvisional(opciones, dia, indice).map((alternativa) => (
                             <button type="button" key={alternativa.id}
-                              onClick={() => {
+                              disabled={Boolean(planAsignado)} onClick={() => {
                                 cambiar(opciones, indice, alternativa.id);
                                 setMensajeReferencias("Ejercicio cambiado. Comprueba la técnica y vuelve a completar sus datos si corresponde.");
                               }}
@@ -558,7 +601,7 @@ export default function PropuestaSemanalEditor({
                         <div className="flex flex-wrap gap-2">
                           {sugerirAlternativas(opciones, dia, indice, referencias).map((alternativa) => (
                             <button type="button" key={alternativa.id}
-                              onClick={() => {
+                              disabled={Boolean(planAsignado)} onClick={() => {
                                 cambiar(opciones, indice, alternativa.id);
                                 setMensajeReferencias("Alternativa elegida. Pulsa «Completar disponibles» para usar sus referencias.");
                               }}
@@ -611,7 +654,7 @@ export default function PropuestaSemanalEditor({
                               <p className="text-amber-700 dark:text-amber-300">Atención: {referencia.avisos.join("; ")}.</p>
                             )}
                             <button type="button" onClick={() => tomarReferencia(dia.dia, indice, referencia)}
-                              disabled={!tieneCamposParaCompletar(ejercicio, referencia)}
+                              disabled={Boolean(planAsignado) || !tieneCamposParaCompletar(ejercicio, referencia)}
                               className="rounded-md border border-violet-400 px-2 py-1.5 font-semibold disabled:opacity-40">
                               Completar solo campos vacíos
                             </button>
@@ -623,7 +666,7 @@ export default function PropuestaSemanalEditor({
                       {ejercicio.tipo === "fuerza" && (
                     <label className="block text-xs">
                       ¿Cómo se registra este ejercicio?
-                      <select value={ejercicio.modo} onChange={(evento) => cambiarModo(dia.dia, indice, evento.target.value as "repeticiones" | "tiempo")}
+                      <select value={ejercicio.modo} disabled={Boolean(planAsignado)} onChange={(evento) => cambiarModo(dia.dia, indice, evento.target.value as "repeticiones" | "tiempo")}
                         className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm dark:border-white/20 dark:bg-slate-800 dark:text-white">
                         <option value="repeticiones">Por series y repeticiones</option>
                         <option value="tiempo">Por series y tiempo total (p. ej., isométricos)</option>
@@ -634,7 +677,7 @@ export default function PropuestaSemanalEditor({
                     {camposDeEjercicio(ejercicio, propuesta.minutos_maximos).map(({ llave, titulo, maximo }) => (
                       <label key={llave} className="min-w-0 text-xs">
                         {titulo}
-                        <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={5}
+                        <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={5} disabled={Boolean(planAsignado)}
                           value={ejercicio[llave] ?? ""} placeholder="Pendiente"
                           onChange={(evento) => {
                             if (/^\d*$/.test(evento.target.value)) campo(dia.dia, indice, llave, evento.target.value);
@@ -646,7 +689,7 @@ export default function PropuestaSemanalEditor({
                       </div>
                       <label className="block text-xs">
                     Indicaciones del entrenador (opcional)
-                    <textarea maxLength={250} rows={2} value={ejercicio.indicaciones}
+                    <textarea maxLength={250} rows={2} value={ejercicio.indicaciones} disabled={Boolean(planAsignado)}
                       onChange={(evento) => campo(dia.dia, indice, "indicaciones", evento.target.value)}
                       className="mt-1 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm text-slate-900 dark:border-white/20 dark:bg-slate-800 dark:text-white"
                       placeholder="Técnica, adaptación, pausa..." />
@@ -658,7 +701,7 @@ export default function PropuestaSemanalEditor({
               {dia.ejercicios.length === 0 && <p className="text-sm text-amber-700 dark:text-amber-300">Sin ejercicios seleccionados.</p>}
             </div>
             <button type="button" onClick={() => agregar(opciones)}
-              disabled={dia.ejercicios.length >= propuesta.max_ejercicios_por_dia || posibles(opciones, dia.ejercicios).length === 0}
+              disabled={Boolean(planAsignado) || dia.ejercicios.length >= propuesta.max_ejercicios_por_dia || posibles(opciones, dia.ejercicios).length === 0}
               className="mt-3 rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-800 disabled:opacity-40 dark:text-cyan-300">
               + Agregar ejercicio compatible
             </button>
@@ -712,10 +755,10 @@ export default function PropuestaSemanalEditor({
       )}
       {!validacion.valido && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{validacion.error}</p>}
       <p className="text-xs leading-5 text-slate-600 dark:text-slate-400">
-        Revisa duración, intensidad y seguridad. Esto es un borrador: no se asigna al cliente.
+        {planAsignado ? "Versión profesional asignada. Su programación y seguimiento quedan pendientes de integración." : "Revisa duración, intensidad y seguridad. Esto es un borrador: no se asigna al cliente."}
       </p>
       {guardadoHabilitado ? (
-        <button type="button" onClick={guardar} disabled={consultando || guardando || revisando || !validacion.valido ||
+        <button type="button" onClick={guardar} disabled={Boolean(planAsignado) || consultando || guardando || revisando || !validacion.valido ||
           (estadoRevision !== "borrador" && !cambiosSinGuardar)}
           className="w-full rounded-xl bg-emerald-300 px-4 py-3 text-sm font-bold text-emerald-950 disabled:opacity-40 sm:w-auto">
           {consultando ? "Recuperando borrador..." : guardando ? "Guardando..." : "Guardar borrador"}
@@ -737,7 +780,7 @@ export default function PropuestaSemanalEditor({
           <div className="flex flex-wrap items-center gap-2">
             <h5 className="text-sm font-bold">V13 · Decisión del entrenador</h5>
             <span className="rounded-full border border-cyan-500/40 px-2 py-1 text-xs font-semibold">
-              {estadoRevision === "aprobado" ? "Aprobado · no asignado"
+              {estadoRevision === "aprobado" ? planAsignado ? "Aprobado · asignado" : "Aprobado · no asignado"
                 : estadoRevision === "ajustes_solicitados" ? "Cambios solicitados"
                   : estadoRevision === "rechazado" ? "Rechazado" : "Pendiente de revisión"}
             </span>
@@ -746,8 +789,8 @@ export default function PropuestaSemanalEditor({
             Última revisión: {new Date(revisadoEn).toLocaleString("es-PE")}
           </p>}
           <p className="text-xs leading-5 text-slate-700 dark:text-slate-300">
-            La decisión se aplica exclusivamente a la versión guardada. No programa sesiones ni asigna una rutina.
-            {estadoRevision !== "borrador" && " Si modificas el plan y lo guardas, la revisión anterior deja de ser válida."}
+            La decisión se aplica exclusivamente a la versión guardada. La revisión por sí sola no programa sesiones ni asigna una rutina.
+            {!planAsignado && estadoRevision !== "borrador" && " Si modificas el plan y lo guardas, la revisión anterior deja de ser válida."}
           </p>
           {cambiosSinGuardar && (
             <p role="alert" className="rounded-lg bg-amber-100 p-2 text-xs text-amber-900 dark:bg-amber-300/10 dark:text-amber-200">
@@ -797,6 +840,33 @@ export default function PropuestaSemanalEditor({
               Rechazar
             </button>
           </div>
+          {estadoRevision === "aprobado" && (
+            <div className="space-y-3 rounded-lg border border-emerald-500/40 bg-emerald-400/5 p-3">
+              <h6 className="text-sm font-bold">V14 · Asignación del plan personalizado</h6>
+              {planAsignado ? (
+                <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                  Plan vigente para este cliente. La versión aprobada {planAsignado.versionAprobada} es visible en «Mi rutina» y en «Seguimiento».
+                </p>
+              ) : (
+                <>
+                  <p className="text-xs text-slate-700 dark:text-slate-300">
+                    Al asignar, el cliente podrá ver inmediatamente el plan aprobado. No se crearán todavía sesiones con fecha ni asistencias.
+                  </p>
+                  <label className="flex items-start gap-2 text-xs font-semibold">
+                    <input type="checkbox" checked={confirmoAsignacion}
+                      onChange={(e) => setConfirmoAsignacion(e.target.checked)} className="mt-0.5" />
+                    Confirmo que este es el plan completo aprobado y quiero activarlo para el cliente.
+                  </label>
+                  <button type="button" onClick={asignar}
+                    disabled={!confirmoAsignacion || cambiosSinGuardar || consultando || guardando || revisando || asignando ||
+                      !validacion.valido || validacion.faltantes.length > 0}
+                    className="rounded-lg bg-emerald-300 px-4 py-2.5 text-sm font-bold text-emerald-950 disabled:opacity-40">
+                    {asignando ? "Asignando…" : "Asignar plan aprobado al cliente"}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

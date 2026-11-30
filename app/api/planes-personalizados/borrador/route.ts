@@ -1,114 +1,12 @@
 import "server-only";
 
-import { NextResponse, connection } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import {
-  CAMPOS_PERFIL_VERIFICABLE,
-  clientePrivadoSupabase,
-  estadoVerificacionPerfil,
-  huellaPerfil,
-  type PerfilVerificable,
-} from "@/lib/perfil/verificacion";
-import { normalizarDisponibilidad } from "@/lib/entrenamiento/disponibilidad";
-import { proponerSemana } from "@/lib/entrenamiento/propuesta-semanal";
+import { connection } from "next/server";
+import { huellaPerfil } from "@/lib/perfil/verificacion";
 import { validarBorradorPlan } from "@/lib/entrenamiento/borrador-plan";
-import { modoGuardadoBorradores } from "@/lib/entrenamiento/guardado-borradores";
-import { puedeGuardarBorradorGEFicticio } from "@/lib/entrenamiento/acceso-borradores";
 import { evaluarRevisionBorrador } from "@/lib/entrenamiento/revision-borradores";
-import { fechaHoyLima } from "@/lib/investigacion/calendario-estudio";
-
-const TABLA_ACTUAL = "ecf_borradores_personalizados";
-const TABLA_AISLADA = "ecf_borradores_personalizados_prueba";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function responder(datos: object, status = 200) {
-  return NextResponse.json(datos, {
-    status,
-    headers: { "Cache-Control": "no-store" },
-  });
-}
-
-async function autorizacion(clienteId: string) {
-  const modo = modoGuardadoBorradores();
-  if (!modo) {
-    return { error: responder({ error: "El guardado todavía no está configurado para este proyecto." }, 403) };
-  }
-  if (!UUID.test(clienteId)) {
-    return { error: responder({ error: "Cliente inválido." }, 400) };
-  }
-
-  const sesion = await createClient();
-  const autenticacion = await sesion.auth.getUser();
-  const entrenadorId = autenticacion.data.user?.id;
-  if (autenticacion.error || !entrenadorId) {
-    return { error: responder({ error: "Inicia sesión como entrenador." }, 401) };
-  }
-
-  const admin = clientePrivadoSupabase();
-  const [rol, relacion, estudio, prueba, consultaPerfil] = await Promise.all([
-    admin.from("usuario_roles").select("rol")
-      .eq("usuario_id", entrenadorId).maybeSingle(),
-    admin.from("asignaciones_entrenadores").select("cliente_id")
-      .eq("cliente_id", clienteId).eq("entrenador_id", entrenadorId).eq("activa", true)
-      .limit(1).maybeSingle(),
-    admin.from("participantes_estudio").select("cliente_id")
-      .eq("cliente_id", clienteId).maybeSingle(),
-    admin.from("participantes_prueba_funcional")
-      .select("grupo_prueba,fecha_inicio_prueba").eq("cliente_id", clienteId).maybeSingle(),
-    admin.from("perfiles_clientes").select(CAMPOS_PERFIL_VERIFICABLE)
-      .eq("usuario_id", clienteId).maybeSingle(),
-  ]);
-
-  if (rol.error || relacion.error || estudio.error || prueba.error || consultaPerfil.error) {
-    return { error: responder({ error: "No se pudieron verificar los permisos del cliente." }, 503) };
-  }
-  if (!puedeGuardarBorradorGEFicticio({
-    esEntrenador: rol.data?.rol === "entrenador",
-    esEntrenadorAsignado: Boolean(relacion.data),
-    inscritoEnEstudio: Boolean(estudio.data),
-    grupoPrueba: prueba.data?.grupo_prueba,
-    fechaInicioPrueba: prueba.data?.fecha_inicio_prueba,
-    fechaHoy: fechaHoyLima(),
-  })) {
-    return { error: responder({ error: "Solo el entrenador asignado a un cliente GE ficticio puede guardar. Los participantes del estudio oficial están protegidos." }, 403) };
-  }
-  if (!consultaPerfil.data) {
-    return { error: responder({ error: "Perfil de prueba no encontrado." }, 404) };
-  }
-  const perfil = consultaPerfil.data as PerfilVerificable;
-  const verificacion = await estadoVerificacionPerfil(clienteId, perfil);
-  if (verificacion.estado !== "verificado") {
-    return { error: responder({ error: "El perfil requiere verificación profesional vigente." }, 409) };
-  }
-  return { admin, entrenadorId, perfil, tabla: modo === "actual" ? TABLA_ACTUAL : TABLA_AISLADA };
-}
-
-async function propuestaDesdeCatalogo(
-  admin: ReturnType<typeof clientePrivadoSupabase>,
-  perfil: PerfilVerificable,
-) {
-  const dias = normalizarDisponibilidad(
-    perfil.disponibilidad_semanal, perfil.lugar, perfil.frecuencia_semanal,
-  );
-  const { data: catalogo, error } = await admin
-    .from("ejercicios")
-    .select("id,nombre,nivel,lugar,equipamiento,tipo,grupo_muscular,activo", { count: "exact" })
-    .eq("activo", true).order("id", { ascending: true }).limit(200);
-  if (error || !catalogo) return null;
-  return proponerSemana({
-    objetivo: perfil.objetivo ?? "",
-    objetivo_secundario: perfil.objetivo_secundario,
-    experiencia: perfil.experiencia ?? "",
-    frecuencia_semanal: perfil.frecuencia_semanal ?? 0,
-    minutos_por_sesion: perfil.minutos_por_sesion ?? 0,
-    lugar: perfil.lugar ?? "",
-    equipamiento: perfil.equipamiento,
-    equipamiento_casa: perfil.equipamiento_casa,
-    equipamiento_gimnasio: perfil.equipamiento_gimnasio,
-    restricciones: perfil.restricciones,
-    consideraciones_entrenamiento: perfil.consideraciones_entrenamiento,
-  }, dias, catalogo);
-}
+import {
+  TABLA_ACTUAL, UUID, autorizacion, propuestaDesdeCatalogo, responder,
+} from "@/lib/entrenamiento/servicio-borradores";
 
 export async function GET(request: Request) {
   await connection();
@@ -118,6 +16,16 @@ export async function GET(request: Request) {
     if (acceso.error) return acceso.error;
 
     const esActual = acceso.tabla === TABLA_ACTUAL;
+    const asignacion = esActual
+      ? await acceso.admin!.from("ecf_planes_personalizados_asignados")
+        .select("id,version_aprobada,asignado_en")
+        .eq("cliente_id", clienteId).eq("estado", "vigente").limit(1).maybeSingle()
+      : null;
+    if (asignacion?.error) return responder({ error: "No se pudo consultar la asignación. Verifica la migración V14." }, 503);
+    const planAsignado = asignacion?.data
+      ? { id: asignacion.data.id, versionAprobada: asignacion.data.version_aprobada,
+          asignadoEn: asignacion.data.asignado_en }
+      : null;
     const consulta = acceso.admin!.from(acceso.tabla!);
     const { data, error } = esActual
       ? await consulta.select("version,huella_perfil,sesiones,actualizado_en,estado,observaciones_revision,revisado_en")
@@ -126,7 +34,7 @@ export async function GET(request: Request) {
         .eq("cliente_id", clienteId).eq("entrenador_id", acceso.entrenadorId!).maybeSingle();
 
     if (error) return responder({ error: "No se pudo consultar el borrador. Comprueba que la tabla de borradores esté creada." }, 503);
-    if (!data) return responder({ plan: null, version: 0, desactualizado: false, revisionHabilitada: esActual, estado: "borrador" });
+    if (!data) return responder({ plan: null, version: 0, desactualizado: false, revisionHabilitada: esActual, estado: "borrador", asignacion: planAsignado });
 
     const desactualizado = data.huella_perfil !== huellaPerfil(acceso.perfil!);
     return responder({
@@ -137,6 +45,7 @@ export async function GET(request: Request) {
       estado: desactualizado ? "borrador" : ("estado" in data ? data.estado : "borrador"),
       observacionesRevision: desactualizado ? "" : ("observaciones_revision" in data ? data.observaciones_revision : ""),
       revisadoEn: desactualizado ? null : ("revisado_en" in data ? data.revisado_en : null),
+      asignacion: planAsignado,
     });
   } catch {
     return responder({ error: "No se pudo consultar el borrador guardado." }, 503);
@@ -167,6 +76,13 @@ export async function POST(request: Request) {
     const acceso = await autorizacion(clienteId);
     if (acceso.error) return acceso.error;
     const { admin, entrenadorId, perfil, tabla } = acceso;
+    if (tabla === TABLA_ACTUAL) {
+      const { data: asignado, error: errorAsignado } = await admin!
+        .from("ecf_planes_personalizados_asignados").select("id")
+        .eq("cliente_id", clienteId).eq("estado", "vigente").limit(1).maybeSingle();
+      if (errorAsignado) return responder({ error: "No se pudo verificar si existe un plan asignado." }, 503);
+      if (asignado) return responder({ error: "El plan ya fue asignado. Esta versión quedó congelada." }, 409);
+    }
     const propuesta = await propuestaDesdeCatalogo(admin!, perfil!);
     if (!propuesta) return responder({ error: "No se pudo verificar el catálogo." }, 503);
     const revision = validarBorradorPlan(propuesta, entrada.sesiones);

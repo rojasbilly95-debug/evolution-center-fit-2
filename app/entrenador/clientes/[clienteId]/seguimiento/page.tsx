@@ -10,6 +10,8 @@ import { createClient } from "@/lib/supabase/server";
 import { cerrarSesion } from "@/lib/actions/auth";
 import ProgramarSesiones from "../../programar-sesiones";
 import CierrePlanEstudio from "../../cierre-plan-estudio";
+import { consultarPlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
+import PlanPersonalizadoVigente from "@/components/entrenamiento/plan-personalizado-vigente";
 
 // EVOLUTION CENTER FIT 2.0
 // FASE 110.8 - Seguimiento responsive del entrenador.
@@ -369,6 +371,10 @@ export default async function SeguimientoClientePage({
     );
   }
 
+  // V14: ya se verificó rol de entrenador y relación activa con este cliente.
+  const { plan: planPersonalizado, error: errorPersonalizado } =
+    await consultarPlanPersonalizadoVigente(clienteId);
+
   // 4. CONSULTAR CLIENTE Y PLANES
   const [
     { data: usuario },
@@ -471,6 +477,12 @@ export default async function SeguimientoClientePage({
             aria-label="Secciones de seguimiento"
             className="flex flex-wrap gap-2 rounded-2xl border border-[var(--ecf-border,#dce5ee)] dark:border-white/10 bg-white dark:bg-[#101b2f] p-2 shadow-[0_12px_30px_rgba(0,0,0,0.12)]"
           >
+            {planPersonalizado && (
+              <a href="#plan-personalizado"
+                className="inline-flex min-h-11 items-center rounded-xl px-4 py-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+                Plan personalizado vigente
+              </a>
+            )}
             {planVigente && (
               <>
                 <a
@@ -499,7 +511,15 @@ export default async function SeguimientoClientePage({
         )}
 
         {/* PLANES */}
-        {errorPlanes ? (
+        {errorPersonalizado ? (
+          <div role="alert" className="rounded-xl border border-red-400/30 p-5 text-sm">
+            No se pudo consultar el plan personalizado del cliente.
+          </div>
+        ) : planPersonalizado ? (
+          <div id="plan-personalizado">
+            <PlanPersonalizadoVigente plan={planPersonalizado} />
+          </div>
+        ) : errorPlanes ? (
           <div
             role="alert"
             className="rounded-2xl border border-red-400/25 bg-red-400/10 p-6 text-sm leading-6 text-red-800 dark:text-red-200"
