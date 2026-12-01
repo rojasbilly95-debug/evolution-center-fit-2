@@ -186,11 +186,14 @@ export default function FormularioEjecucionGE({
         <div>
           <p className="text-xs font-black uppercase tracking-wide text-cyan-800 dark:text-cyan-300">Estado del registro</p>
           <h2 className="mt-1 text-xl font-black">
-            {estado === "sin_iniciar" ? "Aún no has iniciado" :
+            {estadoSesion === "realizada" ? "Ejecución verificada por el entrenador" :
+              estado === "sin_iniciar" ? "Aún no has iniciado" :
               estado === "en_curso" ? "Entrenamiento iniciado" : "Enviado al entrenador"}
           </h2>
           <p className="mt-2 max-w-2xl text-sm text-slate-600 dark:text-slate-300">
-            {estado === "sin_iniciar"
+            {estadoSesion === "realizada"
+              ? "El entrenador validó la ejecución. El registro queda disponible en modo de consulta."
+              : estado === "sin_iniciar"
               ? "El inicio queda registrado por el servidor. Solo se habilita en la fecha de entrenamiento, desde 30 minutos antes del horario previsto."
               : estado === "en_curso"
                 ? "Registra cantidades reales, sin copiar automáticamente las cantidades programadas."

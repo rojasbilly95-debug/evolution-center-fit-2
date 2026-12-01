@@ -38,7 +38,7 @@ export async function consultarCalendarioPersonalizado(planAsignadoId: string): 
     );
     return {
       sesiones: sesiones.map((sesion) =>
-        estados.get(sesion.id) === "enviada"
+        sesion.estado === "en_curso" && estados.get(sesion.id) === "enviada"
           ? { ...sesion, estado: "pendiente_revision" }
           : sesion
       ),
