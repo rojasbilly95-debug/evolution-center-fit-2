@@ -23,6 +23,7 @@ type Cliente = {
   clienteId: string;
   nombre: string;
   grupoEstudio: Grupo | null;
+  grupoPrueba: Grupo | null;
   fechaInicio: string | null;
   fechaFin: string | null;
 };
@@ -335,7 +336,10 @@ export default function InvestigacionPage() {
   }, []);
 
   useEffect(() => {
-    void cargarClientes();
+    const timer = setTimeout(() => {
+      void cargarClientes();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [cargarClientes]);
 
   // 2. CLASIFICAR PARTICIPANTES
@@ -350,7 +354,7 @@ export default function InvestigacionPage() {
   const disponibles = useMemo(
     () =>
       clientes.filter(
-        (cliente) => cliente.grupoEstudio === null
+        (cliente) => cliente.grupoEstudio === null && cliente.grupoPrueba === null
       ),
     [clientes]
   );
