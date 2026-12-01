@@ -9,6 +9,7 @@ import {
 
 import BotonRecomendar from "./boton-recomendar";
 import { modoGuardadoBorradores } from "@/lib/entrenamiento/guardado-borradores";
+import { consultarPlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
 
 type Props = {
   clienteId: string;
@@ -145,7 +146,41 @@ export default async function BotonRecomendarProtegido({
       );
     }
 
-    // GE de prueba: evaluación IA permitida.
+    // GE de prueba: el estado real del plan determina qué acción mostrar.
+    // Se consulta solo después de validar rol y relación entrenador-cliente.
+    const vigente = await consultarPlanPersonalizadoVigente(clienteId);
+
+    if (vigente.plan) {
+      return (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.06] p-4">
+            <div>
+              <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-emerald-200">
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" /> GE · Plan profesional vigente
+              </span>
+              <p className="mt-2 text-base font-extrabold text-white">Versión {vigente.plan.version_aprobada} aprobada y asignada</p>
+              <p className="mt-1 text-sm leading-6 text-slate-300">
+                El cliente ya puede consultar su rutina. La programación de fechas es un paso independiente; no implica asistencia ni ejecución.
+              </p>
+            </div>
+            <a href="#plan-personalizado" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-emerald-300/30 bg-emerald-300/15 px-4 py-2.5 text-sm font-bold text-emerald-100 transition hover:bg-emerald-300/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300">
+              Revisar plan aprobado →
+            </a>
+          </div>
+          <details className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm">
+            <summary className="cursor-pointer font-semibold text-slate-300 hover:text-white">Preparar otra propuesta (opcional)</summary>
+            <p className="my-3 text-xs leading-5 text-slate-400">Una nueva propuesta requiere revisión profesional; no reemplaza automáticamente el plan vigente.</p>
+            <BotonRecomendar
+              clienteId={clienteId}
+              revisionHabilitada={false}
+              guardadoHabilitado={modoGuardadoBorradores() !== null}
+            />
+          </details>
+        </div>
+      );
+    }
+
+    // Sin plan vigente, sigue disponible la creación de borradores.
     return (
       <div className="space-y-3">
         <span className="inline-flex rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-bold text-emerald-300">
@@ -159,9 +194,9 @@ export default async function BotonRecomendarProtegido({
         />
 
         <p className="text-xs text-slate-400">
-          La evaluación IA está habilitada.
-          La revisión y asignación de prueba
-          siguen pendientes.
+          {vigente.error
+            ? "No se pudo consultar el estado de la asignación. Revisa el apartado del plan antes de continuar."
+            : "La evaluación IA está habilitada. Puedes preparar un borrador para revisión del entrenador; guardar un borrador no lo asigna al cliente."}
         </p>
       </div>
     );

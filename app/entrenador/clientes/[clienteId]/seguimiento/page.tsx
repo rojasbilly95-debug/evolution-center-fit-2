@@ -522,7 +522,12 @@ export default async function SeguimientoClientePage({
           </div>
         ) : planPersonalizado ? (
           <div id="plan-personalizado">
-            <PlanPersonalizadoVigente plan={planPersonalizado} />
+            <PlanPersonalizadoVigente
+              plan={planPersonalizado}
+              nombreCliente={nombreCliente}
+              sesionesProgramadas={calendarioGE.sesiones}
+              errorCalendario={calendarioGE.error}
+            />
             {calendarioGE.error ? (
               <p role="alert" className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-800 dark:text-amber-200">
                 No se pudo leer el calendario GE. Verifica que la migración V15.2 se haya aplicado en Supabase.

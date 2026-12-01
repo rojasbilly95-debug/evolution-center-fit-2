@@ -67,7 +67,7 @@ export default function ProgramarPlanGE({
   }
 
   return (
-    <section aria-label="Programación GE de entrenamiento" className="mt-5 space-y-5 rounded-3xl border border-cyan-400/30 bg-[#10243a] p-5 text-white sm:p-7">
+    <section id="programacion-ge" aria-label="Programación GE de entrenamiento" className="mt-5 scroll-mt-5 space-y-5 rounded-3xl border border-cyan-400/30 bg-[#10243a] p-5 text-white sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">V15.2 · GE · Programación supervisada</p>
