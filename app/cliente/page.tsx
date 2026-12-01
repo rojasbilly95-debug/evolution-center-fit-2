@@ -6,6 +6,8 @@ import { Suspense, type ReactNode } from "react";
 
 import { createClient } from "@/lib/supabase/server";
 import { cerrarSesion } from "@/lib/actions/auth";
+import { consultarPlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
+import { consultarCalendarioPersonalizado } from "@/lib/entrenamiento/calendario-personalizado";
 
 import CalendarioCliente from "./calendario-cliente";
 import CentroEntrenamientoDia from "./centro-entrenamiento-dia";
@@ -368,6 +370,7 @@ async function ContenidoCliente() {
       .from("asignaciones_rutinas")
       .select("id, rutina_id, estado")
       .eq("cliente_id", userId)
+      .in("estado", ["programada", "activa", "pausada"])
       .order("id", { ascending: false })
       .limit(1)
       .maybeSingle(),
@@ -384,6 +387,18 @@ async function ContenidoCliente() {
   const errorAsignacion = Boolean(
     resultadoAsignacion.error
   );
+
+  // V15.2: calendario privado del plan personalizado GE, separado del legado.
+  const { plan: planPersonalizado, error: errorPersonalizado } =
+    await consultarPlanPersonalizadoVigente(userId);
+  const calendarioGE = planPersonalizado
+    ? await consultarCalendarioPersonalizado(planPersonalizado.id)
+    : { sesiones: [], error: false };
+  const sesionesGE = calendarioGE.sesiones.map((sesion, indice) => ({
+    ...sesion,
+    numero_sesion: indice + 1,
+    personalizada: true,
+  }));
 
   let nombreRutina = "Rutina personalizada";
   let sesiones: Sesion[] = [];
@@ -638,6 +653,12 @@ const cumplimientoPct =
       (sesion) => sesion.estado === "en_curso"
     ) ?? proximasSesiones[0];
 
+  const proximaGE = sesionesGE.find((sesion) =>
+    sesion.estado === "en_curso" ||
+    (sesion.estado === "programada" && sesion.fecha_programada >= hoy)
+  );
+  const proximaVisible = planPersonalizado ? proximaGE : sesionDestacada;
+
   const historial = sesiones
     .filter(
       (sesion) =>
@@ -714,7 +735,7 @@ const cumplimientoPct =
               ...(asignacion ? [{ href: "#centro-hoy", texto: "Hoy" }] : []),
               { href: "/cliente/mi-rutina", texto: "Mi rutina" },
               { href: "#mi-calendario", texto: "Calendario" },
-              { href: "#mi-progreso", texto: "Mi progreso" },
+              ...(asignacion ? [{ href: "#mi-progreso", texto: "Mi progreso" }] : []),
               { href: "/cliente/perfil", texto: "Mi perfil" },
             ].map((enlace) => (
               <Link
@@ -770,9 +791,11 @@ const cumplimientoPct =
                 { href: "/cliente", texto: "Inicio" },
                 { href: "/cliente/mi-rutina", texto: "Mi rutina" },
                 { href: "#mi-calendario", texto: "Calendario" },
+                ...(asignacion ? [
                 { href: "#mis-ejercicios", texto: "Mis ejercicios" },
                 { href: "#mi-progreso", texto: "Mi progreso" },
                 { href: "#mi-historial", texto: "Historial" },
+                ] : []),
                 { href: "/cliente/perfil", texto: "Mi perfil" },
               ].map((enlace) => (
                 <Link
@@ -862,28 +885,31 @@ const cumplimientoPct =
                 </span>
               </div>
 
-              {sesionDestacada ? (
+              {proximaVisible ? (
                 <>
                   <p className="mt-5 text-2xl font-black">
                     {fechaBonita(
-                      sesionDestacada.fecha_programada
+                      proximaVisible.fecha_programada
                     )}
                   </p>
 
                   <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">
-                    Sesión #
-                    {sesionDestacada.numero_sesion}
+                    {planPersonalizado && "dia_semana" in proximaVisible
+                      ? "Rutina personalizada"
+                      : `Sesión #${proximaVisible.numero_sesion}`}
                   </p>
 
                   <div className="mt-4">
                     <Estado
-                      estado={sesionDestacada.estado}
+                      estado={proximaVisible.estado}
                     />
                   </div>
                 </>
               ) : (
                 <p className="mt-5 text-sm leading-6 text-[var(--ecf-muted,#64748b)] dark:text-slate-400">
-                  {errorSesiones
+                  {planPersonalizado && calendarioGE.error
+                    ? "No se pudo consultar el calendario GE."
+                    : errorSesiones && !planPersonalizado
                     ? "No se pudo consultar el calendario."
                     : "No hay próximas sesiones programadas."}
                 </p>
@@ -934,9 +960,7 @@ const cumplimientoPct =
           {[
             ["Mi plan", "#mi-rutina"], ...(asignacion ? [["Centro de hoy", "#centro-hoy"]] : []),
             ["Calendario", "#mi-calendario"],
-            ["Ejercicios", "#mis-ejercicios"],
-            ["Progreso", "#mi-progreso"],
-            ["Historial", "#mi-historial"],
+            ...(asignacion ? [["Ejercicios", "#mis-ejercicios"], ["Progreso", "#mi-progreso"], ["Historial", "#mi-historial"]] : []),
           ].map(([texto, destino]) => (
             <Link
               key={destino}
@@ -948,12 +972,57 @@ const cumplimientoPct =
           ))}
         </nav>
 
+        {planPersonalizado && !asignacion && (
+          <section id="mi-calendario" className="ecf-client-section scroll-mt-8 rounded-3xl border border-cyan-400/20 bg-[var(--ecf-surface,#ffffff)] p-5 dark:bg-[#111c30] sm:p-8">
+            <EncabezadoSeccion
+              etiqueta="Plan personalizado GE · V15.2"
+              titulo="Mi calendario de entrenamiento"
+              descripcion="Las fechas y horas son programadas por tu entrenador. Los días de la rutina semanal no equivalen a sesiones realizadas."
+            />
+            {calendarioGE.error ? (
+              <p role="alert" className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-5 text-sm text-amber-800 dark:text-amber-200">
+                No se pudo cargar tu calendario. Contacta con tu entrenador para verificar la programación.
+              </p>
+            ) : sesionesGE.length ? (
+              <CalendarioCliente sesiones={sesionesGE} hoy={hoy} />
+            ) : (
+              <div className="rounded-2xl border border-dashed border-cyan-400/30 bg-cyan-400/[0.05] p-7">
+                <h3 className="text-lg font-bold">Tu plan está aprobado; falta programar las fechas</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-700 dark:text-slate-300">
+                  Ya puedes consultar los 4 días de tu rutina personalizada. Tu entrenador debe fijar las fechas y horas para que aparezcan en este calendario.
+                  Aún no se ha registrado ninguna asistencia.
+                </p>
+                <Link href="/cliente/mi-rutina" className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-cyan-400 px-5 py-3 text-sm font-bold text-slate-950">
+                  Consultar mi rutina
+                </Link>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* ESTADO DE ASIGNACIÓN */}
-        {errorAsignacion ? (
+        {(errorAsignacion || (errorPersonalizado && !asignacion)) ? (
           <section className="rounded-2xl border border-rose-400/20 bg-rose-400/10 p-6 text-sm text-rose-700 dark:text-rose-200">
             No fue posible consultar tu plan.
             Intenta nuevamente o contacta al
             administrador.
+          </section>
+        ) : !asignacion && planPersonalizado ? (
+          <section id="mi-rutina" className="ecf-client-section scroll-mt-8 rounded-3xl border border-emerald-400/25 bg-[var(--ecf-surface,#ffffff)] p-6 dark:bg-[#111c30] sm:p-8">
+            <p className="text-xs font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-300">Plan personalizado vigente · GE</p>
+            <h2 className="mt-2 text-2xl font-black">Tu entrenamiento ya está asignado</h2>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-700 dark:text-slate-300">
+              Tu entrenador aprobó la versión {planPersonalizado.version_aprobada} del plan, con {planPersonalizado.frecuencia_semanal} días por semana.
+              {sesionesGE.length > 0
+                ? ` Tienes ${sesionesGE.length} sesiones programadas que puedes consultar en el calendario.`
+                : " Las fechas todavía están pendientes de programación."}
+            </p>
+            <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
+              El progreso y la asistencia aún no se calculan para este plan: requieren registros de sesiones reales validados.
+            </p>
+            <Link href="/cliente/mi-rutina" className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-cyan-400 px-5 py-3 text-sm font-bold text-slate-950">
+              Ver los ejercicios de mi plan
+            </Link>
           </section>
         ) : !asignacion ? (
           <section className="rounded-2xl border border-amber-400/20 bg-[var(--ecf-surface,#ffffff)] dark:bg-[#111c30] p-7">

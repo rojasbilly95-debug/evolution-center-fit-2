@@ -46,7 +46,7 @@ export default function PlanPersonalizadoVigente({ plan }: { plan: Plan }) {
         ))}
       </div>
       <p className="rounded-lg border border-amber-400/30 bg-amber-100/50 p-3 text-xs text-amber-950 dark:bg-amber-400/10 dark:text-amber-200">
-        La asignación ya es visible para el cliente. La programación de fechas, asistencia y progreso de estas sesiones personalizadas aún no está habilitada; requiere la siguiente integración.
+        El cliente ya puede consultar su rutina aprobada. En la sección siguiente puedes programar las fechas y horas de sus sesiones GE. La asistencia, la ejecución real y los indicadores de progreso todavía requieren el registro y la validación de la siguiente etapa.
       </p>
     </section>
   );

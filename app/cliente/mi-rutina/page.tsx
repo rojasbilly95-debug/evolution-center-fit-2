@@ -7,6 +7,7 @@ import { Suspense, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { cerrarSesion } from "@/lib/actions/auth";
 import { consultarPlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
+import { consultarCalendarioPersonalizado } from "@/lib/entrenamiento/calendario-personalizado";
 import PlanPersonalizadoCliente from "@/components/entrenamiento/plan-personalizado-cliente";
 
 // ============================================
@@ -356,6 +357,9 @@ async function ContenidoMiRutina() {
   // V14: solo la persona autenticada consulta su propia asignación aprobada.
   const { plan: planPersonalizado, error: errorPersonalizado } =
     await consultarPlanPersonalizadoVigente(user.id);
+  const calendarioPersonalizado = planPersonalizado
+    ? await consultarCalendarioPersonalizado(planPersonalizado.id)
+    : { sesiones: [], error: false };
 
   // 3. ASIGNACION VIGENTE ORIGINAL
   const {
@@ -526,7 +530,11 @@ async function ContenidoMiRutina() {
           <Mensaje titulo="No se pudo consultar tu plan personalizado"
             descripcion="Verifica la conexión e inténtalo de nuevo." />
         ) : planPersonalizado ? (
-          <PlanPersonalizadoCliente plan={planPersonalizado} />
+          <PlanPersonalizadoCliente
+            plan={planPersonalizado}
+            sesionesProgramadas={calendarioPersonalizado.sesiones}
+            errorCalendario={calendarioPersonalizado.error}
+          />
         ) : asignacionError ? (
           <Mensaje
             titulo="No se pudo consultar tu plan"

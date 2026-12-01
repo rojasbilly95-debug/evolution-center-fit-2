@@ -6,6 +6,7 @@ import { useState } from "react";
 import { DIAS_SEMANA, nombreDia } from "@/lib/entrenamiento/disponibilidad";
 import { resumenTiempoSesion, type EjercicioBorrador } from "@/lib/entrenamiento/borrador-plan";
 import type { PlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
+import type { SesionPersonalizadaProgramada } from "@/lib/entrenamiento/calendario-personalizado";
 
 type IconoNombre = "calendario" | "reloj" | "fuerza" | "cardio" | "movilidad" | "verificado" | "ubicacion" | "flecha";
 
@@ -61,13 +62,31 @@ function tipoEjercicio(ejercicio: EjercicioBorrador) {
   return { texto: "Fuerza", icono: "fuerza" as const, color: "text-emerald-700 dark:text-emerald-300", fondo: "bg-emerald-100 dark:bg-emerald-400/10" };
 }
 
+function hoyEnLima() {
+  const partes = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const valor = (tipo: string) => partes.find((parte) => parte.type === tipo)?.value ?? "";
+  return `${valor("year")}-${valor("month")}-${valor("day")}`;
+}
+
 /** Presentación de solo lectura: nunca modifica la versión aprobada ni simula una sesión realizada. */
-export default function PlanPersonalizadoCliente({ plan }: { plan: PlanPersonalizadoVigente }) {
+export default function PlanPersonalizadoCliente({
+  plan, sesionesProgramadas, errorCalendario,
+}: {
+  plan: PlanPersonalizadoVigente;
+  sesionesProgramadas: SesionPersonalizadaProgramada[];
+  errorCalendario: boolean;
+}) {
   const sesiones = [...plan.sesiones].sort((a, b) => a.dia - b.dia);
   const [diaSeleccionado, seleccionarDia] = useState(sesiones[0]?.dia ?? 1);
   const sesion = sesiones.find((item) => item.dia === diaSeleccionado) ?? sesiones[0];
   const totalEjercicios = sesiones.reduce((total, item) => total + item.ejercicios.length, 0);
   const tiempo = sesion ? resumenTiempoSesion(sesion, plan.minutos_por_sesion) : null;
+  const hoy = hoyEnLima();
+  const futuras = sesionesProgramadas.filter((item) => item.estado === "programada" &&
+    item.fecha_programada >= hoy);
+  const proxima = [...futuras].sort((a, b) => a.fecha_programada.localeCompare(b.fecha_programada))[0];
 
   if (!sesion) return null;
 
@@ -113,6 +132,12 @@ export default function PlanPersonalizadoCliente({ plan }: { plan: PlanPersonali
           <summary className="w-fit cursor-pointer rounded-md py-1 font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-cyan-500">Información de la asignación</summary>
           <p className="mt-2">Versión aprobada {plan.version_aprobada} · Asignada el {new Date(plan.asignado_en).toLocaleDateString("es-PE", { timeZone: "America/Lima" })}</p>
         </details>
+        {proxima && (
+          <Link href="/cliente#mi-calendario" className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-300/30 bg-cyan-400/10 px-4 py-3 text-sm font-bold text-cyan-900 dark:text-cyan-100">
+            <span>Próxima sesión confirmada: {proxima.fecha_programada.split("-").reverse().join("/")} · {proxima.hora_programada.slice(0, 5)} (Lima)</span>
+            <span>Ver calendario →</span>
+          </Link>
+        )}
       </div>
 
       <div className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-[0_16px_40px_rgba(10,38,63,0.07)] dark:border-white/10 dark:bg-[#102239] sm:p-7">
@@ -212,7 +237,11 @@ export default function PlanPersonalizadoCliente({ plan }: { plan: PlanPersonali
         <div className="max-w-3xl">
           <p className="text-base font-extrabold text-amber-950 dark:text-amber-100">¿Qué sigue después?</p>
           <p className="mt-1 text-sm leading-relaxed text-amber-900 dark:text-amber-100/90">
-            Tu plan ya está aprobado y asignado. Las fechas y el registro de las sesiones de este plan todavía no están integrados; el entrenador deberá programarlas en la siguiente etapa.
+            {errorCalendario
+              ? "No se pudo consultar la programación; pide a tu entrenador que compruebe el calendario."
+              : sesionesProgramadas.length > 0
+                ? `Tu entrenador programó ${sesionesProgramadas.length} sesiones. Consulta sus fechas y horas en el calendario. El registro de ejecución y asistencia se habilitará en la siguiente etapa de GE.`
+                : "Tu plan ya está aprobado y asignado. El entrenador aún debe fijar las fechas y horas de tus sesiones; luego aparecerán en tu calendario."}
           </p>
         </div>
         <Link href="/cliente#mi-calendario" className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-700/25 bg-white px-4 py-3 text-sm font-bold text-amber-950 transition hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 dark:border-amber-300/20 dark:bg-white/10 dark:text-amber-100 dark:hover:bg-white/15">
