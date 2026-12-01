@@ -23,6 +23,7 @@ type Filtro =
   | "proximas"
   | "programada"
   | "en_curso"
+  | "pendiente_revision"
   | "realizada"
   | "ausente"
   | "cancelada";
@@ -34,6 +35,7 @@ const filtros: { valor: Filtro; texto: string }[] = [
   { valor: "proximas", texto: "Próximas" },
   { valor: "programada", texto: "Programadas" },
   { valor: "en_curso", texto: "En curso" },
+  { valor: "pendiente_revision", texto: "En revisión" },
   { valor: "realizada", texto: "Realizadas" },
   { valor: "ausente", texto: "Ausentes" },
   { valor: "cancelada", texto: "Canceladas" },
@@ -89,6 +91,7 @@ function nombreEstado(estado: string) {
   const nombres: Record<string, string> = {
     programada: "Programada",
     en_curso: "En curso",
+    pendiente_revision: "Pendiente de revisión",
     realizada: "Realizada",
     ausente: "Ausente",
     cancelada: "Cancelada",
@@ -100,7 +103,7 @@ function nombreEstado(estado: string) {
 function claseEstado(estado: string) {
   if (estado === "realizada")
     return "border-emerald-400/25 bg-emerald-400/10 text-emerald-800 dark:text-emerald-200";
-  if (estado === "en_curso")
+  if (["en_curso", "pendiente_revision"].includes(estado))
     return "border-amber-400/25 bg-amber-400/10 text-amber-800 dark:text-amber-200";
   if (["ausente", "cancelada", "anulada"].includes(estado))
     return "border-rose-400/25 bg-rose-400/10 text-rose-800 dark:text-rose-200";
@@ -109,7 +112,7 @@ function claseEstado(estado: string) {
 
 function clasePunto(estado: string) {
   if (estado === "realizada") return "bg-emerald-400";
-  if (estado === "en_curso") return "bg-amber-400";
+  if (["en_curso", "pendiente_revision"].includes(estado)) return "bg-amber-400";
   if (["ausente", "cancelada", "anulada"].includes(estado))
     return "bg-rose-400";
   return "bg-cyan-400";
@@ -408,6 +411,7 @@ export default function CalendarioCliente({
               { estado: "programada", texto: "Programada" },
               { estado: "realizada", texto: "Realizada" },
               { estado: "en_curso", texto: "En curso" },
+              { estado: "pendiente_revision", texto: "Pendiente de revisión" },
               { estado: "cancelada", texto: "Ausente / cancelada" },
             ].map((item) => (
               <span key={item.estado} className="inline-flex items-center gap-2">
@@ -449,8 +453,8 @@ export default function CalendarioCliente({
                       </div>
                       <EtiquetaHorario hora={sesion.hora_programada} />
                       {sesion.personalizada && (
-                        <Link href="/cliente/mi-rutina" className="mt-3 inline-block text-xs font-bold text-cyan-800 underline-offset-4 hover:underline dark:text-cyan-300">
-                          Consultar ejercicios aprobados
+                        <Link href={"/cliente/sesion/" + sesion.id} className="mt-3 inline-block text-xs font-bold text-cyan-800 underline-offset-4 hover:underline dark:text-cyan-300">
+                          {sesion.estado === "pendiente_revision" ? "Ver registro enviado" : "Consultar o registrar este entrenamiento"}
                         </Link>
                       )}
                       {sesion.estado === "programada" &&
@@ -506,8 +510,8 @@ export default function CalendarioCliente({
                   </div>
                   <EtiquetaHorario hora={sesion.hora_programada} />
                   {sesion.personalizada && (
-                    <Link href="/cliente/mi-rutina" className="mt-3 inline-block text-sm font-bold text-cyan-800 underline-offset-4 hover:underline dark:text-cyan-300">
-                      Ver ejercicios de este día
+                    <Link href={"/cliente/sesion/" + sesion.id} className="mt-3 inline-block text-sm font-bold text-cyan-800 underline-offset-4 hover:underline dark:text-cyan-300">
+                      {sesion.estado === "pendiente_revision" ? "Ver registro enviado" : "Consultar o registrar este entrenamiento"}
                     </Link>
                   )}
                   {sesion.estado === "programada" &&
