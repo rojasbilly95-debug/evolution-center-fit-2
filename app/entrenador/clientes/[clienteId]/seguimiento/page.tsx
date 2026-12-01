@@ -12,8 +12,10 @@ import ProgramarSesiones from "../../programar-sesiones";
 import CierrePlanEstudio from "../../cierre-plan-estudio";
 import { consultarPlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
 import { consultarCalendarioPersonalizado } from "@/lib/entrenamiento/calendario-personalizado";
+import { consultarSupervisionGE } from "@/lib/entrenamiento/supervision-ge";
 import PlanPersonalizadoVigente from "@/components/entrenamiento/plan-personalizado-vigente";
 import ProgramarPlanGE from "@/components/entrenamiento/programar-plan-ge";
+import SupervisionEntrenadorGE from "@/components/entrenamiento/supervision-entrenador-ge";
 
 // EVOLUTION CENTER FIT 2.0
 // FASE 110.8 - Seguimiento responsive del entrenador.
@@ -379,6 +381,9 @@ export default async function SeguimientoClientePage({
   const calendarioGE = planPersonalizado
     ? await consultarCalendarioPersonalizado(planPersonalizado.id)
     : { sesiones: [], error: false };
+  const supervisionGE = planPersonalizado && !calendarioGE.error
+    ? await consultarSupervisionGE(calendarioGE.sesiones)
+    : null;
 
   // 4. CONSULTAR CLIENTE Y PLANES
   const [
@@ -483,10 +488,16 @@ export default async function SeguimientoClientePage({
             className="flex flex-wrap gap-2 rounded-2xl border border-[var(--ecf-border,#dce5ee)] dark:border-white/10 bg-white dark:bg-[#101b2f] p-2 shadow-[0_12px_30px_rgba(0,0,0,0.12)]"
           >
             {planPersonalizado && (
-              <a href="#plan-personalizado"
-                className="inline-flex min-h-11 items-center rounded-xl px-4 py-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
-                Plan personalizado vigente
-              </a>
+              <>
+                <a href="#plan-personalizado"
+                  className="inline-flex min-h-11 items-center rounded-xl px-4 py-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+                  Plan personalizado vigente
+                </a>
+                <a href="#supervision-ge"
+                  className="inline-flex min-h-11 items-center rounded-xl px-4 py-2 text-sm font-semibold text-cyan-800 dark:text-cyan-200">
+                  Supervisión GE
+                </a>
+              </>
             )}
             {planVigente && (
               <>
@@ -534,6 +545,13 @@ export default async function SeguimientoClientePage({
               </p>
             ) : (
               <ProgramarPlanGE plan={planPersonalizado} sesiones={calendarioGE.sesiones} />
+            )}
+            {supervisionGE?.error ? (
+              <p role="alert" className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-800 dark:text-amber-200">
+                La supervisión GE aún no está disponible. Aplica primero la migración V15.4 en Supabase.
+              </p>
+            ) : supervisionGE && (
+              <SupervisionEntrenadorGE plan={planPersonalizado} sesiones={supervisionGE.sesiones} />
             )}
           </div>
         ) : errorPlanes ? (
