@@ -24,6 +24,8 @@ type Cliente = {
   lugar: string | null;
   equipamiento: string[];
   fotoUrl: string | null;
+  grupo: "GE" | "GC" | null;
+  ambito: "oficial" | "prueba" | "ninguno";
 };
 
 type ParametrosPagina = {
@@ -31,6 +33,8 @@ type ParametrosPagina = {
     q?: string;
     filtro?: string;
     orden?: string;
+    ambito?: string;
+    grupo?: string;
   }>;
 };
 
@@ -303,6 +307,17 @@ function TarjetaCliente({
           <h3 className="mt-1 break-words text-xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
             {cliente.nombre}
           </h3>
+          <div className="mt-2 flex flex-wrap gap-2" aria-label="Clasificación del cliente">
+            <span className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-white/20 dark:text-slate-200">
+              {cliente.ambito === "oficial" ? "Estudio oficial" :
+               cliente.ambito === "prueba" ? "Prueba funcional" : "Sin inscripción"}
+            </span>
+            {cliente.grupo && (
+              <span className="rounded-full bg-cyan-100 px-2.5 py-1 text-xs font-bold text-cyan-900 dark:bg-cyan-900/40 dark:text-cyan-200">
+                {cliente.grupo === "GE" ? "GE · Experimental" : "GC · Control"}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -410,6 +425,12 @@ async function ContenidoClientes({
       ? "frecuencia"
       : "nombre";
 
+  const ambito = ["todos", "oficial", "prueba", "ninguno"].includes(parametros?.ambito ?? "")
+    ? parametros!.ambito!
+    : "todos";
+  const grupo = parametros?.grupo === "GE" || parametros?.grupo === "GC"
+    ? parametros.grupo : "todos";
+
   // 4. CLIENTES ASIGNADOS AL ENTRENADOR
 
   const {
@@ -501,13 +522,55 @@ async function ContenidoClientes({
             perfil?.equipamiento ?? [],
 
           fotoUrl: null,
+          grupo: null,
+          ambito: "ninguno" as const,
         };
       });
     }
   }
 
   // ====================================================
-  // 6. FOTOGRAFÍAS PRIVADAS
+  // 6. CLASIFICAR LOS CLIENTES ASIGNADOS POR ÁMBITO
+  // ====================================================
+  // Servicio privado SOLO tras verificar el rol y obtener
+  // los ID autorizados mediante asignaciones_entrenadores.
+  // Una inconsistencia bloquea la consulta en vez de
+  // mostrar un grupo incorrecto.
+  if (!errorDatos && clientes.length > 0) {
+    try {
+      const admin = clientePrivadoSupabase();
+      const idsPermitidos = clientes.map((cliente) => cliente.id);
+      const [oficial, prueba] = await Promise.all([
+        admin.from("participantes_estudio")
+          .select("cliente_id,grupo_estudio")
+          .in("cliente_id", idsPermitidos),
+        admin.from("participantes_prueba_funcional")
+          .select("cliente_id,grupo_prueba")
+          .in("cliente_id", idsPermitidos),
+      ]);
+      if (oficial.error || prueba.error) {
+        throw new Error("Error consultando ámbitos de investigación");
+      }
+      const gruposOficiales = new Map((oficial.data ?? []).map((p) => [p.cliente_id, p.grupo_estudio]));
+      const gruposPrueba = new Map((prueba.data ?? []).map((p) => [p.cliente_id, p.grupo_prueba]));
+      if ([...gruposOficiales.keys()].some((id) => gruposPrueba.has(id))) {
+        throw new Error("Inscripción oficial y funcional incompatible");
+      }
+      clientes = clientes.map((cliente) => ({
+        ...cliente,
+        grupo: (gruposOficiales.get(cliente.id) ?? gruposPrueba.get(cliente.id) ?? null) as Cliente["grupo"],
+        ambito: gruposOficiales.has(cliente.id) ? "oficial" as const :
+          gruposPrueba.has(cliente.id) ? "prueba" as const : "ninguno" as const,
+      }));
+    } catch (error) {
+      console.error("Error clasificando clientes GE/GC:", error);
+      errorDatos = "No se puede verificar el grupo de los clientes. Intenta más tarde.";
+      clientes = [];
+    }
+  }
+
+  // ====================================================
+  // 7. FOTOGRAFÍAS PRIVADAS
   // ====================================================
   //
   // Solo se solicitan fotografías de clientes que
@@ -588,7 +651,9 @@ async function ContenidoClientes({
           ? tieneDatosClave(cliente)
           : !tieneDatosClave(cliente));
 
-      return coincideTexto && coincidePerfil;
+      const coincideAmbito = ambito === "todos" || cliente.ambito === ambito;
+      const coincideGrupo = grupo === "todos" || cliente.grupo === grupo;
+      return coincideTexto && coincidePerfil && coincideAmbito && coincideGrupo;
     })
     .sort((a, b) => {
       if (orden === "frecuencia") {
@@ -741,10 +806,8 @@ async function ContenidoClientes({
             </h2>
 
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              Cada tarjeta muestra únicamente el
-              nombre y la fotografía del cliente.
-              Abre su seguimiento para consultar
-              información adicional.
+              Cada tarjeta identifica el grupo y el ámbito del cliente.
+              Abre su seguimiento para consultar información adicional.
             </p>
 
           </div>
@@ -755,7 +818,7 @@ async function ContenidoClientes({
             action="/entrenador/clientes"
             method="GET"
             role="search"
-            className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-lg dark:border-white/10 dark:bg-[#101a2d] sm:p-5 lg:grid-cols-[minmax(0,1fr)_190px_190px_auto] lg:items-end"
+            className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-lg dark:border-white/10 dark:bg-[#101a2d] sm:grid-cols-2 sm:p-5 lg:grid-cols-3 lg:items-end"
           >
 
             {/* BÚSQUEDA */}
@@ -821,6 +884,33 @@ async function ContenidoClientes({
 
             </div>
 
+            {/* ÁMBITO: no es una operación de inscripción */}
+            <div>
+              <label htmlFor="ambito-clientes" className="mb-2 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Ámbito
+              </label>
+              <select id="ambito-clientes" name="ambito" defaultValue={ambito}
+                className="min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 dark:border-white/15 dark:bg-[#0b1526] dark:text-white">
+                <option value="todos">Todos los ámbitos</option>
+                <option value="oficial">Estudio oficial</option>
+                <option value="prueba">Prueba funcional</option>
+                <option value="ninguno">Sin inscripción</option>
+              </select>
+            </div>
+
+            {/* GRUPO: consulta, no cambia la inscripción */}
+            <div>
+              <label htmlFor="grupo-clientes" className="mb-2 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Grupo de investigación
+              </label>
+              <select id="grupo-clientes" name="grupo" defaultValue={grupo}
+                className="min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 dark:border-white/15 dark:bg-[#0b1526] dark:text-white">
+                <option value="todos">Todos los grupos</option>
+                <option value="GE">GE — Experimental</option>
+                <option value="GC">GC — Control</option>
+              </select>
+            </div>
+
             {/* ORDEN */}
 
             <div>
@@ -880,7 +970,9 @@ async function ContenidoClientes({
 
             {(busqueda ||
               filtro !== "todos" ||
-              orden !== "nombre") && (
+              orden !== "nombre" ||
+              ambito !== "todos" ||
+              grupo !== "todos") && (
               <Link
                 href="/entrenador/clientes"
                 className="rounded-lg px-3 py-2 text-sm font-semibold text-cyan-700 hover:bg-cyan-400/10 dark:text-cyan-300"

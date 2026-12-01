@@ -88,16 +88,25 @@ export async function GET() {
       return NextResponse.json({ clientes: [] });
     }
 
-    const { data: participantes, error: errorEstudio } =
-      await admin
-        .from("participantes_estudio")
-        .select(
-          "cliente_id,grupo_estudio,fecha_inicio_estudio,fecha_fin_estudio"
-        )
-        .in("cliente_id", ids);
+    // Consultar ambos ámbitos exclusivamente para clientes vinculados.
+    const [consultaOficial, consultaFuncional] = await Promise.all([
+      admin.from("participantes_estudio")
+        .select("cliente_id,grupo_estudio,fecha_inicio_estudio,fecha_fin_estudio")
+        .in("cliente_id", ids),
+      admin.from("participantes_prueba_funcional")
+        .select("cliente_id,grupo_prueba,fecha_inicio_prueba")
+        .in("cliente_id", ids),
+    ]);
 
-    if (errorEstudio) {
-      return errorJson("No se pudo consultar el estudio.", 500);
+    if (consultaOficial.error || consultaFuncional.error) {
+      return errorJson("No se pudieron verificar los ámbitos de inscripción.", 503);
+    }
+
+    const participantes = consultaOficial.data ?? [];
+    const funcionales = consultaFuncional.data ?? [];
+    const idsOficiales = new Set(participantes.map((p) => p.cliente_id));
+    if (funcionales.some((p) => idsOficiales.has(p.cliente_id))) {
+      return errorJson("Se detectaron inscripciones incompatibles. Solicita revisión administrativa.", 409);
     }
 
     // Los nombres son opcionales; si no están disponibles,
@@ -112,18 +121,24 @@ export async function GET() {
     );
 
     const registros = new Map(
-      (participantes ?? []).map((p) => [p.cliente_id, p])
+      participantes.map((p) => [p.cliente_id, p])
+    );
+    const registrosFuncionales = new Map(
+      funcionales.map((p) => [p.cliente_id, p])
     );
 
     const clientes = ids.map((id) => {
       const registro = registros.get(id);
-
+      const funcional = registrosFuncionales.get(id);
       return {
         clienteId: id,
         nombre: nombres.get(id) ?? `Cliente ${id.slice(0, 8)}`,
         grupoEstudio: registro?.grupo_estudio ?? null,
+        grupoPrueba: funcional?.grupo_prueba ?? null,
+        ambito: registro ? "oficial" : funcional ? "prueba" : "ninguno",
         fechaInicio: registro?.fecha_inicio_estudio ?? null,
         fechaFin: registro?.fecha_fin_estudio ?? null,
+        fechaInicioPrueba: funcional?.fecha_inicio_prueba ?? null,
       };
     });
 
@@ -205,6 +220,22 @@ export async function POST(request: Request) {
       return errorJson("Cliente no autorizado.", 403);
     }
 
+    // Protección adicional: un cliente de prueba nunca puede entrar
+    // accidentalmente al estudio oficial. El trigger SQL debe reforzar
+    // esta regla frente a inserciones simultáneas u otros endpoints.
+    const { data: prueba, error: errorPrueba } = await admin
+      .from("participantes_prueba_funcional")
+      .select("cliente_id")
+      .eq("cliente_id", clienteId)
+      .limit(1);
+
+    if (errorPrueba) {
+      return errorJson("No se pudo verificar el ámbito del cliente.", 503);
+    }
+    if (prueba?.length) {
+      return errorJson("Este cliente pertenece a pruebas funcionales y no puede inscribirse en el estudio oficial.", 409);
+    }
+
     // INSERT, no UPSERT: evita cambiar accidentalmente
     // el grupo de un participante ya registrado.
     const { error: errorRegistro } = await admin
@@ -221,6 +252,9 @@ export async function POST(request: Request) {
           "Este cliente ya está registrado en el estudio.",
           409
         );
+      }
+      if (errorRegistro.code === "23514") {
+        return errorJson("La base de datos impide una inscripción incompatible.", 409);
       }
 
       console.error("Error registrando participante:", errorRegistro);
