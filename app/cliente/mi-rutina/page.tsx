@@ -7,7 +7,7 @@ import { Suspense, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { cerrarSesion } from "@/lib/actions/auth";
 import { consultarPlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
-import PlanPersonalizadoVigente from "@/components/entrenamiento/plan-personalizado-vigente";
+import PlanPersonalizadoCliente from "@/components/entrenamiento/plan-personalizado-cliente";
 
 // ============================================
 // EVOLUTION CENTER FIT 2.0
@@ -526,7 +526,7 @@ async function ContenidoMiRutina() {
           <Mensaje titulo="No se pudo consultar tu plan personalizado"
             descripcion="Verifica la conexión e inténtalo de nuevo." />
         ) : planPersonalizado ? (
-          <PlanPersonalizadoVigente plan={planPersonalizado} />
+          <PlanPersonalizadoCliente plan={planPersonalizado} />
         ) : asignacionError ? (
           <Mensaje
             titulo="No se pudo consultar tu plan"
