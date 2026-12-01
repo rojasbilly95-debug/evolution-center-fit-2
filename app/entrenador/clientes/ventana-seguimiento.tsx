@@ -162,8 +162,8 @@ export default function VentanaSeguimiento({
           {/* SEGUIMIENTO ORIGINAL */}
           <div className="min-w-0 flex-1 overflow-y-auto">
             {recomendaciones && (
-              <section aria-label="Preparar entrenamiento" className="mx-3 mt-4 rounded-2xl border border-violet-400/20 bg-[#112138] p-3 sm:mx-5 sm:p-5">
-                <h3 className="mb-4 text-lg font-bold text-white">Preparar entrenamiento</h3>
+              <section aria-label="Estado del plan y recomendaciones" className="mx-3 mt-4 rounded-2xl border border-violet-400/20 bg-[#112138] p-3 sm:mx-5 sm:p-5">
+                <h3 className="mb-4 text-lg font-bold text-white">Estado del plan y recomendaciones</h3>
                 {recomendaciones}
               </section>
             )}
