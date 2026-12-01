@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { PlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
 import type { SesionSupervisionGE } from "@/lib/entrenamiento/supervision-ge";
 
-type Accion = "validar" | "incidencia" | "cancelar" | "reprogramar";
+type Accion = "validar" | "incidencia" | "cancelar" | "reprogramar" | "ausencia";
 type Props = { plan: PlanPersonalizadoVigente; sesiones: SesionSupervisionGE[] };
 
 const dias = ["", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
@@ -40,7 +40,17 @@ function estadoSesion(sesion: SesionSupervisionGE) {
   if (sesion.ejecucion?.estado_registro === "enviada") return "Pendiente de revisión";
   if (sesion.estado === "en_curso") return "En curso (cliente)";
   if (sesion.estado === "cancelada") return "Cancelada";
+  if (sesion.estado === "ausente") return "Ausencia confirmada";
   return "Programada";
+}
+
+function ausenciaHabilitada(sesion: SesionSupervisionGE, minutosPlan: number, ahoraLima: string) {
+  // Los textos representan hora local de Lima; usar UTC sintético evita
+  // interpretar el huso horario de la computadora del entrenador.
+  const inicio = Date.parse(`${sesion.fecha_programada}T${horaCorta(sesion.hora_programada)}:00Z`);
+  const ahora = Date.parse(`${ahoraLima}:00Z`);
+  return sesion.estado === "programada" && !sesion.ejecucion &&
+    ahora >= inicio + (minutosPlan + 30) * 60000;
 }
 
 function DetallesEjecutados({ sesion, plan }: { sesion: SesionSupervisionGE; plan: PlanPersonalizadoVigente }) {
@@ -107,6 +117,8 @@ export default function SupervisionEntrenadorGE({ plan, sesiones }: Props) {
   const futuras = sesiones.filter((sesion) =>
     sesion.estado === "programada" && `${sesion.fecha_programada}T${horaCorta(sesion.hora_programada)}` > ahora
   );
+  const vencidas = sesiones.filter((sesion) => ausenciaHabilitada(sesion, plan.minutos_por_sesion, ahora));
+  const ausentes = sesiones.filter((sesion) => sesion.estado === "ausente");
 
   function abrir(id: string, accion: Accion) {
     setFormulario({ id, accion });
@@ -115,10 +127,11 @@ export default function SupervisionEntrenadorGE({ plan, sesiones }: Props) {
   }
 
   async function ejecutar() {
-    if (!formulario || ocupado || (formulario.accion === "validar" && !confirmado)) return;
+    if (!formulario || ocupado || (["validar", "ausencia"].includes(formulario.accion) && !confirmado)) return;
     setOcupado(true); setMensaje(""); setError(false);
     try {
-      const respuesta = await fetch("/api/planes-personalizados/supervision", {
+      const respuesta = await fetch(formulario.accion === "ausencia"
+        ? "/api/planes-personalizados/ausencia" : "/api/planes-personalizados/supervision", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -183,7 +196,8 @@ export default function SupervisionEntrenadorGE({ plan, sesiones }: Props) {
               </button>
             </>
           )}
-          {!revisar && sesion.estado === "programada" && (
+          {!revisar && sesion.estado === "programada" &&
+            `${sesion.fecha_programada}T${horaCorta(sesion.hora_programada)}` > ahora && (
             <>
               <button type="button" onClick={() => abrir(sesion.id, "reprogramar")}
                 className="min-h-11 rounded-xl border border-cyan-400/40 px-4 py-2 text-sm font-bold text-cyan-200 hover:bg-cyan-400/10">
@@ -195,13 +209,20 @@ export default function SupervisionEntrenadorGE({ plan, sesiones }: Props) {
               </button>
             </>
           )}
+          {!revisar && ausenciaHabilitada(sesion, plan.minutos_por_sesion, ahora) && (
+            <button type="button" onClick={() => abrir(sesion.id, "ausencia")}
+              className="min-h-11 rounded-xl border border-amber-400/40 px-4 py-2 text-sm font-bold text-amber-200 hover:bg-amber-400/10">
+              Confirmar ausencia
+            </button>
+          )}
         </div>
 
         {seleccionado && formulario && (
           <div className="space-y-3 rounded-2xl border border-cyan-400/25 bg-[#09172a] p-4">
             <h5 className="font-extrabold text-white">
               {{ validar: "Confirmar verificación", incidencia: "Documentar incidencia",
-                cancelar: "Confirmar cancelación", reprogramar: "Cambiar fecha y horario" }[formulario.accion]}
+                cancelar: "Confirmar cancelación", reprogramar: "Cambiar fecha y horario",
+                ausencia: "Confirmar ausencia supervisada" }[formulario.accion]}
             </h5>
             {formulario.accion === "incidencia" && (
               <label className="block text-sm font-semibold text-slate-200">
@@ -230,20 +251,24 @@ export default function SupervisionEntrenadorGE({ plan, sesiones }: Props) {
                 placeholder="Describe el motivo de manera verificable y respetuosa."
                 className="mt-2 block min-h-20 w-full rounded-lg border border-white/20 bg-[#102239] p-3" />
             </label>
-            {formulario.accion === "validar" && (
+            {["validar", "ausencia"].includes(formulario.accion) && (
               <label className="flex items-start gap-3 text-sm text-slate-200">
                 <input type="checkbox" checked={confirmado} onChange={(evento) => setConfirmado(evento.target.checked)}
                   className="mt-1 h-4 w-4 accent-emerald-400" />
-                He revisado los registros y las incidencias. Solo confirmaré una ejecución verificable.
+                {formulario.accion === "ausencia"
+                  ? "He comprobado que la sesión terminó sin ejecución y he documentado el motivo. La ausencia quedará registrada permanentemente."
+                  : "He revisado los registros y las incidencias. Solo confirmaré una ejecución verificable."}
               </label>
             )}
             <p className="text-xs text-slate-400">
               {formulario.accion === "cancelar" || formulario.accion === "reprogramar"
                 ? "Solo sesiones futuras y sin ejecución. Se conservará el historial del cambio."
-                : "El envío del cliente no acredita ejecución por sí solo."}
+                : formulario.accion === "ausencia"
+                  ? "Únicamente después del final previsto y 30 minutos de margen, sin ejecución iniciada. No se presume ausencia por vencimiento."
+                  : "El envío del cliente no acredita ejecución por sí solo."}
             </p>
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={ocupado || (formulario.accion === "validar" && !confirmado)}
+              <button type="button" disabled={ocupado || (["validar", "ausencia"].includes(formulario.accion) && !confirmado)}
                 onClick={() => void ejecutar()}
                 className="min-h-11 rounded-xl bg-cyan-400 px-4 py-2 text-sm font-black text-slate-950 disabled:opacity-40">
                 {ocupado ? "Guardando…" : "Confirmar acción"}
@@ -312,6 +337,21 @@ export default function SupervisionEntrenadorGE({ plan, sesiones }: Props) {
           : <p className="text-sm text-slate-300">No existen sesiones futuras reprogramables.</p>}
       </div>
 
+      {vencidas.length > 0 && (
+        <div>
+          <h4 className="mb-3 text-lg font-black">Sesiones vencidas sin ejecución</h4>
+          <p className="mb-3 text-sm text-slate-300">Revisa cada caso antes de confirmar una ausencia. No hay marcación automática.</p>
+          <div className="grid gap-3 md:grid-cols-2">{vencidas.map((sesion) => tarjeta(sesion, false))}</div>
+        </div>
+      )}
+
+      {ausentes.length > 0 && (
+        <div>
+          <h4 className="mb-3 text-lg font-black">Ausencias registradas</h4>
+          <div className="grid gap-3 md:grid-cols-2">{ausentes.map((sesion) => tarjeta(sesion, false))}</div>
+        </div>
+      )}
+
       {verificadas.length > 0 && (
         <div>
           <h4 className="mb-3 text-lg font-black">Ejecuciones verificadas</h4>
@@ -319,8 +359,8 @@ export default function SupervisionEntrenadorGE({ plan, sesiones }: Props) {
         </div>
       )}
       <p className="border-t border-white/10 pt-3 text-xs text-slate-400">
-        Este panel se limita al GE de prueba funcional. Los indicadores de adherencia corresponden a V15.5
-        y solo utilizarán sesiones verificadas; la información oficial del estudio permanece separada.
+        Este panel se limita al GE de prueba funcional. V15.5 calcula indicadores solo con ejecuciones validadas
+        y ausencias documentadas; la información oficial del estudio permanece separada.
       </p>
     </section>
   );

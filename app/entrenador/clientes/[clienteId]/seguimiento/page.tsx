@@ -13,9 +13,11 @@ import CierrePlanEstudio from "../../cierre-plan-estudio";
 import { consultarPlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
 import { consultarCalendarioPersonalizado } from "@/lib/entrenamiento/calendario-personalizado";
 import { consultarSupervisionGE } from "@/lib/entrenamiento/supervision-ge";
+import { consultarIndicadoresGEV155 } from "@/lib/entrenamiento/consulta-indicadores-ge";
 import PlanPersonalizadoVigente from "@/components/entrenamiento/plan-personalizado-vigente";
 import ProgramarPlanGE from "@/components/entrenamiento/programar-plan-ge";
 import SupervisionEntrenadorGE from "@/components/entrenamiento/supervision-entrenador-ge";
+import IndicadoresGEV155 from "@/components/entrenamiento/indicadores-ge-v155";
 
 // EVOLUTION CENTER FIT 2.0
 // FASE 110.8 - Seguimiento responsive del entrenador.
@@ -384,6 +386,9 @@ export default async function SeguimientoClientePage({
   const supervisionGE = planPersonalizado && !calendarioGE.error
     ? await consultarSupervisionGE(calendarioGE.sesiones)
     : null;
+  const indicadoresGE = planPersonalizado && !calendarioGE.error
+    ? await consultarIndicadoresGEV155(clienteId, planPersonalizado, calendarioGE.sesiones)
+    : null;
 
   // 4. CONSULTAR CLIENTE Y PLANES
   const [
@@ -497,6 +502,10 @@ export default async function SeguimientoClientePage({
                   className="inline-flex min-h-11 items-center rounded-xl px-4 py-2 text-sm font-semibold text-cyan-800 dark:text-cyan-200">
                   Supervisión GE
                 </a>
+                <a href="#mi-progreso"
+                  className="inline-flex min-h-11 items-center rounded-xl px-4 py-2 text-sm font-semibold text-cyan-800 dark:text-cyan-200">
+                  Adherencia GE
+                </a>
               </>
             )}
             {planVigente && (
@@ -553,6 +562,7 @@ export default async function SeguimientoClientePage({
             ) : supervisionGE && (
               <SupervisionEntrenadorGE plan={planPersonalizado} sesiones={supervisionGE.sesiones} />
             )}
+            {indicadoresGE && <IndicadoresGEV155 {...indicadoresGE} vista="entrenador" />}
           </div>
         ) : errorPlanes ? (
           <div
