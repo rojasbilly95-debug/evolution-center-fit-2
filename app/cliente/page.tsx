@@ -8,6 +8,8 @@ import { createClient } from "@/lib/supabase/server";
 import { cerrarSesion } from "@/lib/actions/auth";
 import { consultarPlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
 import { consultarCalendarioPersonalizado } from "@/lib/entrenamiento/calendario-personalizado";
+import { consultarIndicadoresGEV155 } from "@/lib/entrenamiento/consulta-indicadores-ge";
+import IndicadoresGEV155 from "@/components/entrenamiento/indicadores-ge-v155";
 
 import CalendarioCliente from "./calendario-cliente";
 import CentroEntrenamientoDia from "./centro-entrenamiento-dia";
@@ -399,6 +401,9 @@ async function ContenidoCliente() {
     numero_sesion: indice + 1,
     personalizada: true,
   }));
+  const indicadoresGE = planPersonalizado && !calendarioGE.error
+    ? await consultarIndicadoresGEV155(userId, planPersonalizado, calendarioGE.sesiones)
+    : null;
 
   let nombreRutina = "Rutina personalizada";
   let sesiones: Sesion[] = [];
@@ -960,6 +965,7 @@ const cumplimientoPct =
           {[
             ["Mi plan", "#mi-rutina"], ...(asignacion ? [["Centro de hoy", "#centro-hoy"]] : []),
             ["Calendario", "#mi-calendario"],
+            ...(planPersonalizado && !asignacion ? [["Mi progreso", "#mi-progreso"]] : []),
             ...(asignacion ? [["Ejercicios", "#mis-ejercicios"], ["Progreso", "#mi-progreso"], ["Historial", "#mi-historial"]] : []),
           ].map(([texto, destino]) => (
             <Link
@@ -1000,6 +1006,10 @@ const cumplimientoPct =
           </section>
         )}
 
+        {planPersonalizado && !asignacion && indicadoresGE && !calendarioGE.error && (
+          <IndicadoresGEV155 {...indicadoresGE} vista="cliente" />
+        )}
+
         {/* ESTADO DE ASIGNACIÓN */}
         {(errorAsignacion || (errorPersonalizado && !asignacion)) ? (
           <section className="rounded-2xl border border-rose-400/20 bg-rose-400/10 p-6 text-sm text-rose-700 dark:text-rose-200">
@@ -1018,7 +1028,7 @@ const cumplimientoPct =
                 : " Las fechas todavía están pendientes de programación."}
             </p>
             <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
-              El progreso y la asistencia aún no se calculan para este plan: requieren registros de sesiones reales validados.
+              Consulta tus indicadores de V15.5: solo se calculan con ejecuciones validadas y ausencias confirmadas.
             </p>
             <Link href="/cliente/mi-rutina" className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-cyan-400 px-5 py-3 text-sm font-bold text-slate-950">
               Ver los ejercicios de mi plan
