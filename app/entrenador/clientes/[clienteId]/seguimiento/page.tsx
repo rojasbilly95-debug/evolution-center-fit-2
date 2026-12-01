@@ -11,7 +11,9 @@ import { cerrarSesion } from "@/lib/actions/auth";
 import ProgramarSesiones from "../../programar-sesiones";
 import CierrePlanEstudio from "../../cierre-plan-estudio";
 import { consultarPlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
+import { consultarCalendarioPersonalizado } from "@/lib/entrenamiento/calendario-personalizado";
 import PlanPersonalizadoVigente from "@/components/entrenamiento/plan-personalizado-vigente";
+import ProgramarPlanGE from "@/components/entrenamiento/programar-plan-ge";
 
 // EVOLUTION CENTER FIT 2.0
 // FASE 110.8 - Seguimiento responsive del entrenador.
@@ -374,6 +376,9 @@ export default async function SeguimientoClientePage({
   // V14: ya se verificó rol de entrenador y relación activa con este cliente.
   const { plan: planPersonalizado, error: errorPersonalizado } =
     await consultarPlanPersonalizadoVigente(clienteId);
+  const calendarioGE = planPersonalizado
+    ? await consultarCalendarioPersonalizado(planPersonalizado.id)
+    : { sesiones: [], error: false };
 
   // 4. CONSULTAR CLIENTE Y PLANES
   const [
@@ -518,6 +523,13 @@ export default async function SeguimientoClientePage({
         ) : planPersonalizado ? (
           <div id="plan-personalizado">
             <PlanPersonalizadoVigente plan={planPersonalizado} />
+            {calendarioGE.error ? (
+              <p role="alert" className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-800 dark:text-amber-200">
+                No se pudo leer el calendario GE. Verifica que la migración V15.2 se haya aplicado en Supabase.
+              </p>
+            ) : (
+              <ProgramarPlanGE plan={planPersonalizado} sesiones={calendarioGE.sesiones} />
+            )}
           </div>
         ) : errorPlanes ? (
           <div

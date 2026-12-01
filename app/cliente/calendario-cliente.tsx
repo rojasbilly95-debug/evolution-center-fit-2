@@ -1,6 +1,7 @@
 
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
 // EVOLUTION CENTER FIT 2.0 - FASE 115.4
@@ -8,11 +9,13 @@ import { useMemo, useState } from "react";
 // Las fechas y horas proceden del plan consultado por el servidor.
 
 type Sesion = {
-  id: number;
+  id: number | string;
   numero_sesion: number;
   fecha_programada: string;
   hora_programada: string | null;
   estado: string;
+  dia_semana?: number;
+  personalizada?: boolean;
 };
 
 type Filtro =
@@ -49,6 +52,13 @@ const diasSemana = [
 function fechaCorta(fecha: string) {
   const [anio, mes, dia] = fecha.slice(0, 10).split("-");
   return anio && mes && dia ? `${dia}/${mes}/${anio}` : fecha;
+}
+
+function nombreSesion(sesion: Sesion) {
+  if (sesion.personalizada && sesion.dia_semana) {
+    return `Rutina del ${diasSemana[sesion.dia_semana - 1]?.completo ?? "día"}`;
+  }
+  return `Sesión #${sesion.numero_sesion}`;
 }
 
 // PostgreSQL almacena 'hora_programada' como hora local,
@@ -427,7 +437,7 @@ export default function CalendarioCliente({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold">
-                          Sesión #{sesion.numero_sesion}
+                          {nombreSesion(sesion)}
                         </span>
                         <span
                           className={`rounded-full border px-3 py-1 text-xs font-bold ${claseEstado(
@@ -438,6 +448,11 @@ export default function CalendarioCliente({
                         </span>
                       </div>
                       <EtiquetaHorario hora={sesion.hora_programada} />
+                      {sesion.personalizada && (
+                        <Link href="/cliente/mi-rutina" className="mt-3 inline-block text-xs font-bold text-cyan-800 underline-offset-4 hover:underline dark:text-cyan-300">
+                          Consultar ejercicios aprobados
+                        </Link>
+                      )}
                       {sesion.estado === "programada" &&
                         sesion.fecha_programada.slice(0, 10) < hoy && (
                           <p className="mt-3 text-xs text-amber-800 dark:text-amber-200">
@@ -475,7 +490,7 @@ export default function CalendarioCliente({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h3 className="font-bold text-[var(--ecf-text,#102238)] dark:text-white">
-                        Sesión #{sesion.numero_sesion}
+                        {nombreSesion(sesion)}
                       </h3>
                       <p className="mt-1 text-sm text-[var(--ecf-muted,#64748b)] dark:text-slate-400">
                         {fechaCorta(sesion.fecha_programada)}
@@ -490,6 +505,11 @@ export default function CalendarioCliente({
                     </span>
                   </div>
                   <EtiquetaHorario hora={sesion.hora_programada} />
+                  {sesion.personalizada && (
+                    <Link href="/cliente/mi-rutina" className="mt-3 inline-block text-sm font-bold text-cyan-800 underline-offset-4 hover:underline dark:text-cyan-300">
+                      Ver ejercicios de este día
+                    </Link>
+                  )}
                   {sesion.estado === "programada" &&
                     sesion.fecha_programada.slice(0, 10) < hoy && (
                       <p className="mt-3 border-t border-[var(--ecf-border,#dce5ee)] dark:border-white/10 pt-3 text-xs text-amber-800 dark:text-amber-200">
