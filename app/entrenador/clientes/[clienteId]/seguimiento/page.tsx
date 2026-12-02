@@ -7,8 +7,10 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { createClient } from "@/lib/supabase/server";
+import { clientePrivadoSupabase } from "@/lib/perfil/verificacion";
 import { cerrarSesion } from "@/lib/actions/auth";
 import ProgramarSesiones from "../../programar-sesiones";
+import AsignacionManualGC from "../../asignacion-manual-gc";
 import CierrePlanEstudio from "../../cierre-plan-estudio";
 import { consultarPlanPersonalizadoVigente } from "@/lib/entrenamiento/planes-asignados";
 import { consultarCalendarioPersonalizado } from "@/lib/entrenamiento/calendario-personalizado";
@@ -390,6 +392,32 @@ export default async function SeguimientoClientePage({
     ? await consultarIndicadoresGEV155(clienteId, planPersonalizado, calendarioGE.sesiones)
     : null;
 
+  // Asignacion manual exclusiva del GC funcional.
+  let esGCFuncional = false;
+
+  try {
+    const admin = clientePrivadoSupabase();
+
+    const [prueba, oficial] = await Promise.all([
+      admin.from("participantes_prueba_funcional")
+        .select("grupo_prueba")
+        .eq("cliente_id", clienteId)
+        .maybeSingle(),
+      admin.from("participantes_estudio")
+        .select("cliente_id")
+        .eq("cliente_id", clienteId)
+        .maybeSingle(),
+    ]);
+
+    esGCFuncional =
+      !prueba.error &&
+      !oficial.error &&
+      prueba.data?.grupo_prueba === "GC" &&
+      oficial.data === null;
+  } catch {
+    esGCFuncional = false;
+  }
+
   // 4. CONSULTAR CLIENTE Y PLANES
   const [
     { data: usuario },
@@ -588,6 +616,10 @@ export default async function SeguimientoClientePage({
                 ? "El cliente no tiene un plan vigente. Sus planes anteriores permanecen registrados en el historial."
                 : "Este cliente todavía no tiene una rutina asignada."}
             </p>
+
+                        {esGCFuncional && (
+              <AsignacionManualGC clienteId={clienteId} />
+            )}
 
             <Link
               href="/entrenador/clientes"
