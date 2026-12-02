@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 
 // ============================================
 // EVOLUTION CENTER FIT 2.0
-// FASE 111.14 - EDITOR ADMINISTRATIVO
+// V17.1 - EDITOR ADMINISTRATIVO
 // Composicion y publicacion de rutinas
 // ============================================
 
@@ -50,6 +50,7 @@ type Componente = {
   series: number;
   repeticiones: number | null;
   duracion_min: number | null;
+  duracion_seg: number | null;
   descanso_seg: number;
 };
 
@@ -223,7 +224,7 @@ async function agregarEjercicio(formData: FormData) {
       (
         !Number.isInteger(duracion) ||
         duracion < 1 ||
-        duracion > 240
+        duracion > 120
       )
     )
   ) {
@@ -261,6 +262,67 @@ async function agregarEjercicio(formData: FormData) {
   redirect(
     `${RUTA}?rutina=${rutinaId}&estado=agregado`
   );
+}
+
+// ============================================
+// ACCION V17.1: EDITAR EJERCICIO DEL BORRADOR
+// ============================================
+
+async function editarEjercicio(formData: FormData) {
+  "use server";
+
+  const acceso = await verificarAdministrador();
+  if (!acceso) redirect(`${RUTA}?estado=configuracion`);
+
+  const rutinaId = leerEntero(formData.get("rutinaId"));
+  const orden = leerEntero(formData.get("orden"));
+  const series = leerEntero(formData.get("series"));
+  const repeticiones = leerOpcional(formData.get("repeticiones"));
+  const duracionMin = leerOpcional(formData.get("duracionMin"));
+  const duracionSeg = leerOpcional(formData.get("duracionSeg"));
+  const descansoSeg = leerEntero(formData.get("descansoSeg"));
+
+  const modalidades = [repeticiones, duracionMin, duracionSeg]
+    .filter((valor) => valor !== null).length;
+
+  if (
+    !Number.isSafeInteger(rutinaId) || rutinaId <= 0 ||
+    !Number.isInteger(orden) || orden < 1 || orden > 50 ||
+    !Number.isInteger(series) || series < 1 || series > 10 ||
+    !Number.isInteger(descansoSeg) || descansoSeg < 0 || descansoSeg > 600 ||
+    modalidades !== 1 ||
+    (repeticiones !== null &&
+      (!Number.isInteger(repeticiones) || repeticiones < 1 || repeticiones > 100)) ||
+    (duracionMin !== null &&
+      (!Number.isInteger(duracionMin) || duracionMin < 1 || duracionMin > 120)) ||
+    (duracionSeg !== null &&
+      (!Number.isInteger(duracionSeg) || duracionSeg < 1 || duracionSeg > 3600))
+  ) {
+    redirect(`${RUTA}?rutina=${Number.isSafeInteger(rutinaId) && rutinaId > 0 ? rutinaId : ""}&estado=datos_editar`);
+  }
+
+  const { error } = await acceso.admin.rpc(
+    "ecf_admin_editar_componente_rutina_v17_1",
+    {
+      p_actor_id: acceso.actorId,
+      p_rutina_id: rutinaId,
+      p_orden: orden,
+      p_series: series,
+      p_repeticiones: repeticiones,
+      p_duracion_min: duracionMin,
+      p_duracion_seg: duracionSeg,
+      p_descanso_seg: descansoSeg,
+    }
+  );
+
+  if (error) {
+    console.error("Error editando ejercicio:", error.code, error.message);
+    redirect(`${RUTA}?rutina=${rutinaId}&estado=error_editar`);
+  }
+
+  revalidatePath(RUTA);
+  revalidatePath("/administrador/catalogo");
+  redirect(`${RUTA}?rutina=${rutinaId}&estado=editado`);
 }
 
 // ============================================
@@ -466,7 +528,7 @@ async function Contenido({
     const respuesta = await admin
       .from("rutina_ejercicios")
       .select(
-        "ejercicio_id,orden,series,repeticiones,duracion_min,descanso_seg",
+        "ejercicio_id,orden,series,repeticiones,duracion_min,duracion_seg,descanso_seg",
         { count: "exact" }
       )
       .eq("rutina_id", rutina.id)
@@ -516,19 +578,20 @@ async function Contenido({
         item.ejercicio_id
       );
 
+      const modalidades = [
+        item.repeticiones,
+        item.duracion_min,
+        item.duracion_seg,
+      ].filter((valor) => valor !== null).length;
+
       const ejecucionValida =
-        (
-          item.repeticiones !== null &&
-          item.duracion_min === null &&
-          item.repeticiones >= 1 &&
-          item.repeticiones <= 100
-        ) ||
-        (
-          item.duracion_min !== null &&
-          item.repeticiones === null &&
-          item.duracion_min >= 1 &&
-          item.duracion_min <= 240
-        );
+        modalidades === 1 &&
+        (item.repeticiones === null ||
+          (item.repeticiones >= 1 && item.repeticiones <= 100)) &&
+        (item.duracion_min === null ||
+          (item.duracion_min >= 1 && item.duracion_min <= 120)) &&
+        (item.duracion_seg === null ||
+          (item.duracion_seg >= 1 && item.duracion_seg <= 3600));
 
       return (
         !!ejercicio &&
@@ -554,6 +617,12 @@ async function Contenido({
   const mensajes: Record<string, string> = {
     agregado:
       "Ejercicio agregado correctamente a la rutina.",
+    editado:
+      "Ejercicio actualizado correctamente.",
+    error_editar:
+      "No se pudo editar el ejercicio. Consulta el registro del servidor.",
+    datos_editar:
+      "Configura exactamente una modalidad: repeticiones, minutos o segundos.",
     publicada:
       "La rutina fue publicada correctamente.",
     datos:
@@ -610,7 +679,7 @@ async function Contenido({
 
         <section className="rounded-3xl border border-cyan-200 dark:border-cyan-400/20 bg-gradient-to-br from-[#e6f8fc] dark:from-[#19384e] to-[#eef1ff] dark:to-[#1b1e39] p-7 sm:p-9">
           <p className="text-xs font-black uppercase tracking-widest text-cyan-700 dark:text-cyan-300">
-            FASE 111.14
+            V17.1
           </p>
 
           <h1 className="mt-3 text-3xl font-black">
@@ -619,8 +688,8 @@ async function Contenido({
 
           <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-600 dark:text-slate-300">
             Selecciona una rutina en borrador,
-            agrega ejercicios activos y configura
-            su ejecución.
+            agrega ejercicios activos, edita sus objetivos
+            y configura su ejecución.
 
             Cuando todos los ejercicios sean
             compatibles, podrás publicar la rutina.
@@ -800,11 +869,64 @@ async function Contenido({
                         {item.series} series ·{" "}
                         {item.repeticiones !== null
                           ? `${item.repeticiones} repeticiones`
-                          : `${item.duracion_min ?? 0} minutos`}
+                          : item.duracion_min !== null
+                            ? `${item.duracion_min} minutos`
+                            : `${item.duracion_seg ?? 0} segundos`}
                         {" · "}
                         {item.descanso_seg} segundos
                         de descanso
                       </p>
+                      {rutina.estado === "borrador" && !errorComposicion && (
+                        <details className="mt-4 rounded-xl border border-cyan-200 dark:border-cyan-400/30 p-4">
+                          <summary className="cursor-pointer text-sm font-bold text-cyan-800 dark:text-cyan-200">
+                            Editar series, objetivo y descanso
+                          </summary>
+                          <form action={editarEjercicio} className="mt-4 space-y-3">
+                            <input type="hidden" name="rutinaId" value={rutina.id} />
+                            <input type="hidden" name="orden" value={item.orden} />
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                              Completa solo uno: repeticiones, minutos o segundos.
+                              Deja vacíos los otros dos.
+                            </p>
+                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                              <label className="text-sm">
+                                Series
+                                <input name="series" type="number" min={1} max={10}
+                                  required defaultValue={item.series}
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-slate-900" />
+                              </label>
+                              <label className="text-sm">
+                                Repeticiones
+                                <input name="repeticiones" type="number" min={1} max={100}
+                                  defaultValue={item.repeticiones ?? ""}
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-slate-900" />
+                              </label>
+                              <label className="text-sm">
+                                Minutos
+                                <input name="duracionMin" type="number" min={1} max={120}
+                                  defaultValue={item.duracion_min ?? ""}
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-slate-900" />
+                              </label>
+                              <label className="text-sm">
+                                Segundos
+                                <input name="duracionSeg" type="number" min={1} max={3600}
+                                  defaultValue={item.duracion_seg ?? ""}
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-slate-900" />
+                              </label>
+                              <label className="text-sm">
+                                Descanso (segundos)
+                                <input name="descansoSeg" type="number" min={0} max={600}
+                                  required defaultValue={item.descanso_seg}
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-slate-900" />
+                              </label>
+                            </div>
+                            <button type="submit"
+                              className="rounded-xl bg-cyan-400 px-5 py-3 text-sm font-black text-slate-950 hover:bg-cyan-300">
+                              Guardar cambios del ejercicio
+                            </button>
+                          </form>
+                        </details>
+                      )}
                     </article>
                   );
                 })}
@@ -939,7 +1061,7 @@ async function Contenido({
                           name="duracionMin"
                           type="number"
                           min={1}
-                          max={240}
+                          max={120}
                           placeholder="Ejemplo: 10"
                           className="w-full rounded-xl border border-[var(--ecf-border,#dce5ee)] dark:border-white/15 bg-white dark:bg-[#081525] text-[var(--ecf-text,#102238)] dark:text-white p-3"
                         />
@@ -1042,7 +1164,7 @@ async function Contenido({
 
             La base de datos verifica
             nuevamente las reglas antes
-            de agregar ejercicios o publicar.
+            de agregar, editar ejercicios o publicar.
 
             Las operaciones utilizan las
             funciones restringidas que
