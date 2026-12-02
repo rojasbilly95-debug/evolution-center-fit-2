@@ -1,4 +1,4 @@
-﻿import "server-only";
+import "server-only";
 
 import { connection, NextResponse } from "next/server";
 
@@ -13,6 +13,7 @@ import {
 import {
   ESTUDIO,
   faseEstudioOficial,
+  fechaHoyLima,
 } from "@/lib/investigacion/calendario-estudio";
 
 import {
@@ -85,6 +86,13 @@ function fechaValida(
     Number.isFinite(fecha.getTime()) &&
     fecha.toISOString().slice(0, 10) === valor
   );
+}
+
+// Sumar días civiles sin depender de la zona horaria del servidor.
+function sumarDiasISO(fecha: string, dias: number): string {
+  const d = new Date(`${fecha}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
 }
 
 // ==========================================
@@ -842,6 +850,65 @@ export async function POST(
       return errorJson(
         "Cliente no asignado al entrenador.",
         403
+      );
+    }
+
+    // ======================================
+    // V17: GC DE PRUEBAS FUNCIONALES (SIN IA)
+    // ======================================
+    // Ruta independiente: nunca inscribe al cliente en el estudio oficial.
+    const { data: pruebaGc, error: errorPruebaGc } = await admin
+      .from("participantes_prueba_funcional")
+      .select("grupo_prueba,fecha_inicio_prueba")
+      .eq("cliente_id", clienteId)
+      .maybeSingle();
+
+    if (errorPruebaGc) {
+      return errorJson("No se pudo verificar el ámbito de pruebas.", 503);
+    }
+
+    if (pruebaGc) {
+      if (pruebaGc.grupo_prueba !== "GC") {
+        return errorJson("Esta operación es exclusiva del GC funcional.", 403);
+      }
+
+      const inicioPrueba = pruebaGc.fecha_inicio_prueba as string | null;
+      const hoy = fechaHoyLima();
+      const finPrueba = typeof fechaFin === "string"
+        ? fechaFin
+        : sumarDiasISO(fechaInicio, 27);
+      if (!inicioPrueba || fechaInicio < hoy || fechaInicio < inicioPrueba ||
+          fechaInicio > sumarDiasISO(hoy, 90) ||
+          finPrueba < fechaInicio || finPrueba > sumarDiasISO(fechaInicio, 27)) {
+        return errorJson("Fechas fuera de la ventana de pruebas funcionales (máximo 28 días).", 409);
+      }
+
+      // Se mantiene intacta la verificación profesional existente.
+      const incompatibilidadGc = await validarCompatibilidadManual(
+        admin, clienteId, rutinaId, notasLimpias
+      );
+      if (incompatibilidadGc) {
+        return errorJson(incompatibilidadGc.mensaje, incompatibilidadGc.status);
+      }
+
+      // La RPC verifica nuevamente grupo, fechas, relación y duplicados bajo bloqueo.
+      const { data: asignacionGc, error: errorAsignacionGc } = await admin.rpc(
+        "asignar_rutina_manual_gc_funcional_v17", {
+          p_entrenador_id: entrenadorId,
+          p_cliente_id: clienteId,
+          p_rutina_id: rutinaId,
+          p_fecha_inicio: fechaInicio,
+          p_fecha_fin: finPrueba,
+          p_notas: notasLimpias,
+        }
+      );
+      if (errorAsignacionGc) {
+        console.error("Error de asignación GC V17:", errorAsignacionGc.code ?? "desconocido");
+        return errorJson("No se pudo asignar la rutina al GC funcional. Verifica fechas, plan vigente y migración V17.", 409);
+      }
+      return NextResponse.json(
+        { mensaje: "Rutina manual de prueba funcional GC asignada sin IA.", asignacion: asignacionGc },
+        { status: 201, headers: { "Cache-Control": "no-store" } }
       );
     }
 
