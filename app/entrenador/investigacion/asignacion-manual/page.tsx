@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
@@ -8,6 +8,8 @@ type Cliente = {
   clienteId: string;
   nombre: string;
   grupoEstudio: "GE" | "GC" | null;
+  grupoPrueba?: "GE" | "GC" | null;
+  fechaInicioPrueba?: string | null;
   fechaInicio: string | null;
   fechaFin: string | null;
 };
@@ -63,7 +65,7 @@ export default function AsignacionManualPage() {
 
         setClientes(
           (clientesJson.clientes ?? []).filter(
-            (c: Cliente) => c.grupoEstudio !== null
+            (c: Cliente) => c.grupoEstudio !== null || c.grupoPrueba === "GC"
           )
         );
 
@@ -84,10 +86,33 @@ export default function AsignacionManualPage() {
     (c) => c.clienteId === clienteId
   );
 
-  const limite =
-    seleccionado?.grupoEstudio === "GE" &&
-    fechaInicio &&
-    fechaInicio < ESTUDIO.inicioIntervencion
+  const gcFuncional = seleccionado?.grupoEstudio == null && seleccionado?.grupoPrueba === "GC";
+  const [hoyLima, setHoyLima] = useState("");
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(() => {
+      const partesLima = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Lima",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date());
+
+      const parte = (tipo: string) =>
+        partesLima.find((p) => p.type === tipo)?.value ?? "";
+
+      setHoyLima(`${parte("year")}-${parte("month")}-${parte("day")}`);
+    }, 0);
+
+    return () => window.clearTimeout(temporizador);
+  }, []);
+  const fechaMinimaGc = gcFuncional
+    ? [hoyLima, seleccionado?.fechaInicioPrueba ?? hoyLima].sort().at(-1)!
+    : undefined;
+  const limite = gcFuncional
+    ? (fechaInicio ? sumarDias(fechaInicio, 27) : "")
+    : seleccionado?.grupoEstudio === "GE" &&
+      fechaInicio && fechaInicio < ESTUDIO.inicioIntervencion
       ? ESTUDIO.finPretest
       : ESTUDIO.fin;
 
@@ -126,7 +151,7 @@ export default function AsignacionManualPage() {
         );
       }
 
-      setMensaje("Rutina asignada correctamente sin IA.");
+      setMensaje(gcFuncional ? "Rutina de prueba GC asignada sin IA." : "Rutina asignada correctamente sin IA.");
       setRutinaId("");
       setNotas("");
     } catch (e) {
@@ -196,7 +221,7 @@ export default function AsignacionManualPage() {
                   <option value="">Seleccionar participante</option>
                   {clientes.map((c) => (
                     <option key={c.clienteId} value={c.clienteId}>
-                      {c.nombre} - {c.grupoEstudio}
+                      {c.nombre} - {c.grupoEstudio ?? c.grupoPrueba} {c.grupoEstudio ? "(oficial)" : "(prueba funcional)"}
                     </option>
                   ))}
                 </select>
@@ -204,9 +229,10 @@ export default function AsignacionManualPage() {
 
               {seleccionado && (
                 <div className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900 dark:border dark:border-cyan-400/20 dark:bg-cyan-400/10 dark:text-cyan-100">
-                  <p>Grupo: {seleccionado.grupoEstudio}</p>
-                  <p>Inicio del estudio: {seleccionado.fechaInicio}</p>
-                  <p>Último día permitido: {limite}</p>
+                  <p>Ámbito: {gcFuncional ? "Prueba funcional (sin IA)" : "Estudio oficial"}</p>
+                  <p>Grupo: {seleccionado.grupoEstudio ?? seleccionado.grupoPrueba}</p>
+                  <p>{gcFuncional ? "Inicio de prueba:" : "Inicio del estudio:"} {gcFuncional ? seleccionado.fechaInicioPrueba : seleccionado.fechaInicio}</p>
+                  <p>Último día permitido: {limite || "Selecciona la fecha de inicio"}</p>
                 </div>
               )}
 
@@ -239,10 +265,10 @@ export default function AsignacionManualPage() {
                     id="inicio"
                     type="date"
                     required
-                    min={seleccionado?.fechaInicio ?? undefined}
-                    max={limite ?? undefined}
+                    min={gcFuncional ? fechaMinimaGc : seleccionado?.fechaInicio ?? undefined}
+                    max={gcFuncional ? (hoyLima ? sumarDias(hoyLima, 90) : undefined) : limite ?? undefined}
                     value={fechaInicio}
-                    onChange={(e) => setFechaInicio(e.target.value)}
+                    onChange={(e) => { setFechaInicio(e.target.value); setFechaFin(""); }}
                     className="w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900 outline-none focus:border-cyan-500 dark:border-white/15 dark:bg-[#0b1628] dark:text-white dark:focus:border-cyan-400 dark:[color-scheme:dark]"
                   />
                 </div>
@@ -254,8 +280,8 @@ export default function AsignacionManualPage() {
                   <input
                     id="fin"
                     type="date"
-                    min={fechaInicio || seleccionado?.fechaInicio || undefined}
-                    max={limite ?? undefined}
+                    min={fechaInicio || (gcFuncional ? fechaMinimaGc : seleccionado?.fechaInicio) || undefined}
+                    max={limite || undefined}
                     value={fechaFin}
                     onChange={(e) => setFechaFin(e.target.value)}
                     className="w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900 outline-none focus:border-cyan-500 dark:border-white/15 dark:bg-[#0b1628] dark:text-white dark:focus:border-cyan-400 dark:[color-scheme:dark]"
