@@ -27,6 +27,7 @@ type EjercicioSesion = {
   series_objetivo: number | null;
   repeticiones_objetivo: number | null;
   duracion_objetivo_min: number | null;
+  duracion_objetivo_seg: number | null;
   descanso_objetivo_seg: number;
   estado: string;
   ejercicio: {
@@ -331,8 +332,8 @@ function FilaSerie({
         }
 
         if (
-          ejercicio.duracion_objetivo_min !==
-          null &&
+          (ejercicio.duracion_objetivo_min !== null ||
+            ejercicio.duracion_objetivo_seg !== null) &&
           (!segundos || segundos <= 0)
         ) {
           throw new Error(
@@ -1174,6 +1175,10 @@ export default function RegistroEjercicios({
                         {ejercicio.repeticiones_objetivo !==
                           null
                           ? ` · ${ejercicio.repeticiones_objetivo} repeticiones`
+                          : ""}
+
+                        {ejercicio.duracion_objetivo_seg !== null
+                          ? ` · ${ejercicio.duracion_objetivo_seg} s`
                           : ""}
 
                         {ejercicio.duracion_objetivo_min !==

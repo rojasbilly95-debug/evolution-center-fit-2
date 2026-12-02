@@ -491,7 +491,7 @@ export async function GET(
     } = await admin
       .from("sesion_ejercicios")
       .select(
-        "id,sesion_id,ejercicio_id,orden,series_objetivo,repeticiones_objetivo,duracion_objetivo_min,descanso_objetivo_seg,estado,duracion_real_seg,observaciones,creado_en,actualizado_en"
+        "id,sesion_id,ejercicio_id,orden,series_objetivo,repeticiones_objetivo,duracion_objetivo_min,duracion_objetivo_seg,descanso_objetivo_seg,estado,duracion_real_seg,observaciones,creado_en,actualizado_en"
       )
       .eq("sesion_id", sesionId)
       .order("orden", {
